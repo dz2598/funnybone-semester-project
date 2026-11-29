@@ -51,3 +51,19 @@ export async function saveMemeCaptionDraftAction(memeId: number, caption: string
   if (error) throw new Error(`Draft could not be saved: ${error.message}`);
   return { caption: trimmedCaption };
 }
+
+export async function deleteMemeCaptionDraftAction(memeId: number) {
+  if (!Number.isSafeInteger(memeId) || memeId <= 0) {
+    throw new Error("This draft cannot be deleted.");
+  }
+
+  const { supabase, user } = await requireUser();
+  const { error } = await supabase
+    .from("meme_caption_drafts")
+    .delete()
+    .eq("user_id", user.id)
+    .eq("meme_id", memeId);
+
+  if (error) throw new Error(`Draft could not be deleted: ${error.message}`);
+  return { deleted: true };
+}

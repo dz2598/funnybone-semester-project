@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   fetchMemeCaptionDraftAction,
   saveMemeCaptionDraftAction,
+  deleteMemeCaptionDraftAction,
 } from "@/app/actions/captions/meme-caption-drafts";
 
 type Props = {
@@ -83,16 +84,41 @@ export function TemporaryCaptionEditor({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [draftCaption, setDraftCaption] = useState(initialDraftCaption || originalCaption);
+  const [savedCaption, setSavedCaption] = useState(initialDraftCaption || originalCaption);
+  const [hasSavedDraft, setHasSavedDraft] = useState(Boolean(initialDraftCaption));
   const [working, setWorking] = useState(false);
   const [status, setStatus] = useState("");
+  const isDirty = draftCaption.trim() !== savedCaption.trim();
+  const needsSaving = !hasSavedDraft || isDirty;
+
+  useEffect(() => {
+    if (!open || !isDirty) return;
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeaving);
+  }, [open, isDirty]);
+
+  function requestClose() {
+    if (isDirty && !window.confirm("Discard your unsaved caption changes?")) return;
+    setOpen(false);
+  }
 
   async function openEditor() {
-    setDraftCaption(initialDraftCaption || originalCaption);
+    const initialCaption = initialDraftCaption || originalCaption;
+    setDraftCaption(initialCaption);
+    setSavedCaption(initialCaption);
+    setHasSavedDraft(Boolean(initialDraftCaption));
     setStatus("");
     setOpen(true);
     try {
       const savedDraft = await fetchMemeCaptionDraftAction(memeId);
-      if (savedDraft) setDraftCaption(savedDraft);
+      if (savedDraft) {
+        setDraftCaption(savedDraft);
+        setSavedCaption(savedDraft);
+        setHasSavedDraft(true);
+      }
     } catch {
       // The editor remains useful for copying and downloading while signed out.
     }
@@ -100,7 +126,10 @@ export function TemporaryCaptionEditor({
 
   async function saveDraft(showStatus = true) {
     try {
-      await saveMemeCaptionDraftAction(memeId, draftCaption);
+      const saved = await saveMemeCaptionDraftAction(memeId, draftCaption);
+      setDraftCaption(saved.caption);
+      setSavedCaption(saved.caption);
+      setHasSavedDraft(true);
       if (showStatus) setStatus("Draft saved privately in My Memes.");
       return true;
     } catch (error) {
@@ -108,6 +137,27 @@ export function TemporaryCaptionEditor({
         setStatus(error instanceof Error ? error.message : "Draft could not be saved.");
       }
       return false;
+    }
+  }
+
+  function resetToOriginal() {
+    setDraftCaption(originalCaption);
+    setStatus("Restored in the editor. Save to keep this version.");
+  }
+
+  async function deleteDraft() {
+    if (!window.confirm("Delete this private draft? The original meme will not change.")) return;
+    setWorking(true);
+    try {
+      await deleteMemeCaptionDraftAction(memeId);
+      setDraftCaption(originalCaption);
+      setSavedCaption(originalCaption);
+      setHasSavedDraft(false);
+      setStatus("Private draft deleted. Original meme unchanged.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Draft could not be deleted.");
+    } finally {
+      setWorking(false);
     }
   }
 
@@ -169,7 +219,7 @@ export function TemporaryCaptionEditor({
       {open && createPortal(
         <div
           className="fixed inset-0 z-[80] overflow-y-auto bg-black/85 p-4 backdrop-blur-sm"
-          onMouseDown={() => setOpen(false)}
+          onMouseDown={requestClose}
         >
           <section
             role="dialog"
@@ -185,7 +235,7 @@ export function TemporaryCaptionEditor({
                   TEMPORARY CAPTION EDITOR
                 </h2>
               </div>
-              <button type="button" onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground">
+              <button type="button" onClick={requestClose} className="text-muted-foreground hover:text-foreground">
                 CLOSE ×
               </button>
             </header>
@@ -200,8 +250,16 @@ export function TemporaryCaptionEditor({
               </figure>
 
               <div className="flex flex-col gap-4">
+                <div className="border border-primary/20 bg-primary/5 p-4">
+                  <p className="text-xs tracking-[0.16em] text-muted-foreground">
+                    ORIGINAL CAPTION
+                  </p>
+                  <p className="mt-2 text-sm leading-relaxed text-foreground">
+                    {originalCaption || "No original caption."}
+                  </p>
+                </div>
                 <label htmlFor={`draft-caption-${memeId}`} className="text-xs tracking-[0.16em] text-primary">
-                  TEMPORARY CAPTION
+                  MY DRAFT
                 </label>
                 <textarea
                   id={`draft-caption-${memeId}`}
@@ -214,9 +272,22 @@ export function TemporaryCaptionEditor({
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   This private draft stays linked to the original meme. Saving, copying, or downloading it will not change the published post.
                 </p>
+                <div className="flex items-center justify-between gap-3 text-xs tracking-[0.12em]">
+                  <span className={isDirty ? "text-amber-400" : "text-emerald-400"}>
+                    {isDirty ? "UNSAVED CHANGES" : hasSavedDraft ? "DRAFT SAVED" : "NO SAVED DRAFT"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetToOriginal}
+                    disabled={working || draftCaption === originalCaption}
+                    className="text-primary hover:underline disabled:opacity-40"
+                  >
+                    RESET TO ORIGINAL
+                  </button>
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <button type="button" onClick={() => saveDraft()} disabled={working || !draftCaption.trim()} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50">
-                    SAVE DRAFT
+                  <button type="button" onClick={() => saveDraft()} disabled={working || !draftCaption.trim() || !needsSaving} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50">
+                    {isDirty ? "SAVE CHANGES" : hasSavedDraft ? "SAVED" : "SAVE DRAFT"}
                   </button>
                   <button type="button" onClick={copyText} disabled={!draftCaption.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10 disabled:opacity-50">
                     COPY TEXT
@@ -227,6 +298,16 @@ export function TemporaryCaptionEditor({
                   <button type="button" onClick={downloadImage} disabled={working || !draftCaption.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10 disabled:opacity-50">
                     DOWNLOAD PNG
                   </button>
+                  {hasSavedDraft ? (
+                    <button
+                      type="button"
+                      onClick={deleteDraft}
+                      disabled={working}
+                      className="rounded-lg border border-red-500/40 px-4 py-3 font-semibold text-red-400 hover:bg-red-500/10 disabled:opacity-50 sm:col-span-2"
+                    >
+                      DELETE DRAFT
+                    </button>
+                  ) : null}
                 </div>
                 {status && <p className="text-sm text-primary">{status}</p>}
               </div>
