@@ -3,7 +3,7 @@
 import { createAuthClient } from "@/utils/supabase/auth-server";
 
 type Period = "all" | "year" | "past30" | "week";
-export type MyMemesSection = "liked" | "published";
+export type MyMemesSection = "liked" | "published" | "drafts";
 
 type HumorProjectMeme = {
   id: number;
@@ -17,6 +17,12 @@ type HumorProjectVote = {
   vote_value: number;
 };
 
+type MemeCaptionDraft = {
+  meme_id: number;
+  caption: string;
+  updated_at: string;
+};
+
 export const fetchPopularCaptionsAction = async (
   limit = 100,
   period: Period = "all",
@@ -28,6 +34,29 @@ export const fetchPopularCaptionsAction = async (
   } = await supabase.auth.getUser();
 
   if (!user || user.is_anonymous) return [];
+
+  const since = period === "all" ? null : new Date();
+  if (since) {
+    if (period === "year") since.setFullYear(since.getFullYear() - 1);
+    if (period === "past30") since.setDate(since.getDate() - 30);
+    if (period === "week") since.setDate(since.getDate() - 7);
+  }
+
+  let drafts: MemeCaptionDraft[] = [];
+  if (section === "drafts") {
+    let draftQuery = supabase
+      .from("meme_caption_drafts")
+      .select("meme_id, caption, updated_at")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+
+    if (since) draftQuery = draftQuery.gte("updated_at", since.toISOString());
+    const { data: draftRows, error: draftError } = await draftQuery;
+    if (draftError) throw new Error(`Failed to load your drafts: ${draftError.message}`);
+    drafts = (draftRows ?? []) as MemeCaptionDraft[];
+    if (drafts.length === 0) return [];
+  }
 
   let likedMemeIds: number[] | null = null;
   if (section === "liked") {
@@ -56,13 +85,11 @@ export const fetchPopularCaptionsAction = async (
 
   query = section === "published"
     ? query.eq("user_id", user.id)
-    : query.in("id", likedMemeIds ?? []);
+    : section === "drafts"
+      ? query.in("id", drafts.map((draft) => draft.meme_id))
+      : query.in("id", likedMemeIds ?? []);
 
-  if (period !== "all") {
-    const since = new Date();
-    if (period === "year") since.setFullYear(since.getFullYear() - 1);
-    if (period === "past30") since.setDate(since.getDate() - 30);
-    if (period === "week") since.setDate(since.getDate() - 7);
+  if (since && section !== "drafts") {
     query = query.gte("created_at", since.toISOString());
   }
 
@@ -73,6 +100,27 @@ export const fetchPopularCaptionsAction = async (
   if (memes.length === 0) return [];
 
   const memeIds = memes.map((meme) => meme.id);
+  if (section !== "drafts") {
+    const { data: draftRows, error: draftError } = await supabase
+      .from("meme_caption_drafts")
+      .select("meme_id, caption, updated_at")
+      .eq("user_id", user.id)
+      .in("meme_id", memeIds);
+    if (draftError) {
+      console.error("Could not load saved caption drafts:", draftError);
+    } else {
+      drafts = (draftRows ?? []) as MemeCaptionDraft[];
+    }
+  }
+
+  const draftByMeme = new Map(drafts.map((draft) => [draft.meme_id, draft]));
+  if (section === "drafts") {
+    const draftOrder = new Map(drafts.map((draft, index) => [draft.meme_id, index]));
+    memes.sort(
+      (a, b) => (draftOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+        (draftOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+    );
+  }
   const { data: voteRows, error: voteError } = await supabase
     .from("votes")
     .select("meme_id, vote_value")
@@ -105,5 +153,7 @@ export const fetchPopularCaptionsAction = async (
     downvote_count: downvoteCounts.get(meme.id) ?? 0,
     is_common_use: false,
     created_at: meme.created_at,
+    draft_caption: draftByMeme.get(meme.id)?.caption ?? null,
+    draft_updated_at: draftByMeme.get(meme.id)?.updated_at ?? null,
   }));
 };
