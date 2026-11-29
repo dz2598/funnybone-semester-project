@@ -63,8 +63,6 @@ type PopularCaption = {
   downvote_count: number;
   is_common_use: boolean;
   created_at: string;
-  draft_caption?: string | null;
-  draft_updated_at?: string | null;
 };
 
 type PopularCaptionsFilter = "all" | "year" | "past30" | "week";
@@ -403,7 +401,7 @@ export default function PopularCaptionsPageClient({
       )}
 
       <div
-        className="mx-auto mb-6 grid w-full max-w-2xl grid-cols-3
+        className="mx-auto mb-6 grid w-full max-w-2xl grid-cols-2
                    border border-primary/30 bg-card"
       >
         <button
@@ -428,18 +426,6 @@ export default function PopularCaptionsPageClient({
           }`}
         >
           POSTS
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection("drafts")}
-          className={`border-l border-primary/30 px-4 py-4 text-sm font-semibold
-                      tracking-[0.12em] transition-colors ${
-            section === "drafts"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
-          }`}
-        >
-          DRAFTS
         </button>
       </div>
 
@@ -561,17 +547,13 @@ export default function PopularCaptionsPageClient({
           <p className="text-lg font-semibold text-foreground">
             {section === "liked"
               ? "You have not liked any memes yet."
-              : section === "published"
-                ? "Your archive is ready for its first meme."
-                : "You have no temporary drafts yet."}
+              : "Your archive is ready for its first meme."}
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
             {section === "liked"
               ? "Upvote a meme in Humor Project and it will appear here."
-              : section === "published"
-                ? "Create a post in Humor Project or tap New Post. " +
-                  "Only content linked to your account appears here."
-                : "Open a meme, edit its temporary caption, and choose Save Draft."}
+              : "Create a post in Humor Project or tap New Post. " +
+                "Only content linked to your account appears here."}
           </p>
         </div>
       ) : (
@@ -609,7 +591,7 @@ export default function PopularCaptionsPageClient({
                     {/* Left: Crackd branding */}
                     <div className="flex items-center gap-2">
                       <span className="text-primary text-xs font-bold tracking-[0.18em]">
-                        {section === "drafts" ? "[ PRIVATE_DRAFT ]" : "[ USER_ARCHIVE ]"}
+                        [ USER_ARCHIVE ]
                       </span>
                     </div>
 
@@ -682,9 +664,7 @@ export default function PopularCaptionsPageClient({
                       className="text-foreground text-base leading-relaxed
                                  font-medium"
                     >
-                      {section === "drafts"
-                        ? caption.draft_caption ?? caption.content
-                        : caption.content}
+                      {caption.content}
                     </p>
                   </div>
 
@@ -742,8 +722,6 @@ export default function PopularCaptionsPageClient({
             id: caption.id,
             content: caption.content,
             imageUrl: caption.image_url,
-            memeId: Number(caption.id),
-            draftCaption: caption.draft_caption,
           }))}
           currentIndex={selectedIndex}
           onClose={handleCloseCarousel}

@@ -3,7 +3,6 @@
 import type { ReactNode } from 'react'
 import { CaptionViewV2 } from '@/components/ui/caption-view-v2'
 import { buildCaptionShareUrl } from '@/utils/site-url'
-import { TemporaryCaptionEditor } from '@/components/temporary-caption-editor'
 
 export type CaptionModalItem = {
   id: string
@@ -11,8 +10,6 @@ export type CaptionModalItem = {
   imageUrl: string
   isPublic?: boolean
   isOwner?: boolean
-  memeId?: number
-  draftCaption?: string | null
 }
 
 type CaptionModalProps = {
@@ -95,14 +92,6 @@ export function CaptionModal({
                 currentIndex={safeIndex}
                 totalCount={items.length}
               />
-              {current.memeId ? (
-                <TemporaryCaptionEditor
-                  memeId={current.memeId}
-                  imageUrl={current.imageUrl}
-                  originalCaption={current.content}
-                  initialDraftCaption={current.draftCaption}
-                />
-              ) : null}
               {actions}
             </>
           ) : (
