@@ -66,7 +66,11 @@ export async function deleteCaptionDraftAction(captionId: string) {
 }
 
 export async function fetchCaptionDraftsAction() {
-  const { supabase, user } = await requireUser()
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user || user.is_anonymous) return { authRequired: true, drafts: [] }
   const { data: drafts, error: draftsError } = await supabase
     .from('caption_drafts')
     .select('caption_id, content, updated_at')
@@ -74,7 +78,7 @@ export async function fetchCaptionDraftsAction() {
     .order('updated_at', { ascending: false })
 
   if (draftsError) throw new Error(`Could not load drafts: ${draftsError.message}`)
-  if (!drafts?.length) return []
+  if (!drafts?.length) return { authRequired: false, drafts: [] }
 
   const captionIds = drafts.map((draft) => draft.caption_id)
   const { data: captions, error: captionsError } = await supabase
@@ -85,7 +89,7 @@ export async function fetchCaptionDraftsAction() {
   if (captionsError) throw new Error(`Could not load draft memes: ${captionsError.message}`)
   const captionsById = new Map((captions || []).map((caption: any) => [caption.id, caption]))
 
-  return drafts.map((draft) => {
+  const items = drafts.map((draft) => {
     const caption: any = captionsById.get(draft.caption_id)
     const image = Array.isArray(caption?.images) ? caption.images[0] : caption?.images
     return {
@@ -96,4 +100,5 @@ export async function fetchCaptionDraftsAction() {
       imageUrl: image?.url || '/placeholder.svg',
     }
   })
+  return { authRequired: false, drafts: items }
 }

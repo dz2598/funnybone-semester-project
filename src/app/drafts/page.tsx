@@ -27,10 +27,14 @@ export default function DraftsPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
 
   useEffect(() => {
     fetchCaptionDraftsAction()
-      .then((items) => setDrafts(items as Draft[]))
+      .then((result) => {
+        setAuthRequired(result.authRequired);
+        setDrafts(result.drafts as Draft[]);
+      })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Please sign in to view drafts."))
       .finally(() => setLoading(false));
   }, []);
@@ -63,13 +67,13 @@ export default function DraftsPage() {
       </div>
 
       {loading && <p className="py-16 text-center text-muted-foreground">Loading drafts…</p>}
-      {error && (
+      {(error || authRequired) && (
         <div className="border p-8 text-center">
-          <p className="mb-4">{error}</p>
+          <p className="mb-4">{error || "Sign in to view your private drafts."}</p>
           <Link href="/login" className="font-bold text-primary underline">Sign in</Link>
         </div>
       )}
-      {!loading && !error && filtered.length === 0 && (
+      {!loading && !error && !authRequired && filtered.length === 0 && (
         <div className="border p-12 text-center text-muted-foreground">
           {drafts.length ? "No drafts match that search." : "No saved drafts yet. Edit a meme caption to start one."}
         </div>
