@@ -102,6 +102,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
   const [versions, setVersions] = useState<DraftVersion[]>([])
   const [activeDraftId, setActiveDraftId] = useState<number | null>(null)
   const [activeDraftName, setActiveDraftName] = useState('Draft 1')
+  const [compareDraftId, setCompareDraftId] = useState<number | null>(null)
   const [, setClock] = useState(0)
   const [placement, setPlacement] = useState<CaptionPlacement>('below')
   const isDirty = draft.trim() !== savedDraft.trim()
@@ -132,6 +133,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     setVersions([])
     setActiveDraftId(null)
     setActiveDraftName('Draft 1')
+    setCompareDraftId(null)
     setStatus('')
     setOpen(true)
     try {
@@ -152,6 +154,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         setSavedDraft(current.content)
         setHasSavedDraft(true)
         setSavedAt(current.updatedAt)
+        setCompareDraftId(existing[1]?.id ?? null)
       }
     } catch {
       setStatus('Draft could not be loaded. Copy and download still work.')
@@ -203,6 +206,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     setSavedDraft(version.content)
     setSavedAt(version.updatedAt)
     setHasSavedDraft(true)
+    if (compareDraftId === id) {
+      setCompareDraftId(versions.find((item) => item.id !== id)?.id ?? null)
+    }
     setStatus('')
   }
 
@@ -244,6 +250,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       await deleteCaptionDraftAction(activeDraftId)
       const remaining = versions.filter((item) => item.id !== activeDraftId)
       setVersions(remaining)
+      if (compareDraftId === activeDraftId) {
+        setCompareDraftId(remaining.find((item) => item.id !== remaining[0]?.id)?.id ?? null)
+      }
       if (remaining.length) {
         const next = remaining[0]
         setActiveDraftId(next.id)
@@ -343,6 +352,36 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
                       </select>
                     ) : (
                       <p className="mt-2 text-sm text-muted-foreground">Your first edit will become Draft 1.</p>
+                    )}
+                    {versions.length > 1 && activeDraftId && (
+                      <div className="mt-4 border-t border-primary/20 pt-4">
+                        <label htmlFor={`compare-${captionId}`} className="text-xs tracking-[0.16em] text-muted-foreground">COMPARE WITH</label>
+                        <select
+                          id={`compare-${captionId}`}
+                          value={compareDraftId || ''}
+                          onChange={(event) => setCompareDraftId(event.target.value ? Number(event.target.value) : null)}
+                          className="mt-2 w-full border border-primary/30 bg-background px-3 py-2 outline-none focus:border-primary"
+                        >
+                          <option value="">Choose another version</option>
+                          {versions.filter((version) => version.id !== activeDraftId).map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}
+                        </select>
+                        {compareDraftId && (() => {
+                          const comparison = versions.find((version) => version.id === compareDraftId)
+                          if (!comparison) return null
+                          return (
+                            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                              <div className="border border-primary/20 bg-primary/5 p-3">
+                                <p className="mb-2 text-xs font-semibold tracking-[0.12em] text-primary">{activeDraftName}</p>
+                                <p className="leading-relaxed">{draft}</p>
+                              </div>
+                              <div className="border border-primary/20 p-3">
+                                <p className="mb-2 text-xs font-semibold tracking-[0.12em] text-muted-foreground">{comparison.name}</p>
+                                <p className="leading-relaxed">{comparison.content}</p>
+                              </div>
+                            </div>
+                          )
+                        })()}
+                      </div>
                     )}
                   </div>
                 )}
