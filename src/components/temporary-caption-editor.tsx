@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import {
   deleteCaptionDraftAction,
   fetchCaptionDraftAction,
+  renameCaptionDraftAction,
   saveCaptionDraftAction,
 } from '@/app/actions/captions/caption-drafts'
 import { checkAuthStatusAction } from '@/app/actions/auth/check-auth-status'
@@ -34,6 +35,7 @@ function wrapCaption(context: CanvasRenderingContext2D, text: string, maxWidth: 
 }
 
 type CaptionPlacement = 'above' | 'below'
+type DraftVersion = { id: number; name: string; content: string; updatedAt: string }
 
 function relativeSaveTime(value: string | null) {
   if (!value) return ''
@@ -97,6 +99,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
   const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [versions, setVersions] = useState<DraftVersion[]>([])
+  const [activeDraftId, setActiveDraftId] = useState<number | null>(null)
+  const [activeDraftName, setActiveDraftName] = useState('Draft 1')
   const [, setClock] = useState(0)
   const [placement, setPlacement] = useState<CaptionPlacement>('below')
   const isDirty = draft.trim() !== savedDraft.trim()
@@ -124,6 +129,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     setSavedDraft(originalCaption)
     setHasSavedDraft(false)
     setSavedAt(null)
+    setVersions([])
+    setActiveDraftId(null)
+    setActiveDraftName('Draft 1')
     setStatus('')
     setOpen(true)
     try {
@@ -135,18 +143,22 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         return
       }
       const existing = await fetchCaptionDraftAction(captionId)
-      if (existing) {
-        setDraft(existing.content)
-        setSavedDraft(existing.content)
+      if (existing.length) {
+        const current = existing[0]
+        setVersions(existing)
+        setActiveDraftId(current.id)
+        setActiveDraftName(current.name)
+        setDraft(current.content)
+        setSavedDraft(current.content)
         setHasSavedDraft(true)
-        setSavedAt(existing.updatedAt)
+        setSavedAt(current.updatedAt)
       }
     } catch {
       setStatus('Draft could not be loaded. Copy and download still work.')
     }
   }
 
-  const saveDraft = async (showStatus = true) => {
+  const saveDraft = async (showStatus = true, options?: { asNew?: boolean; name?: string }) => {
     if (!isAuthenticated) {
       if (showStatus) {
         setOpen(false)
@@ -155,7 +167,11 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       return false
     }
     try {
-      const saved = await saveCaptionDraftAction(captionId, draft)
+      const saved = await saveCaptionDraftAction(captionId, draft, options?.asNew ? null : activeDraftId, options?.name || activeDraftName)
+      const savedVersion = { id: saved.id, name: saved.name, content: saved.content, updatedAt: saved.updatedAt }
+      setVersions((items) => [savedVersion, ...items.filter((item) => item.id !== saved.id)])
+      setActiveDraftId(saved.id)
+      setActiveDraftName(saved.name)
       setDraft(saved.content)
       setSavedDraft(saved.content)
       setHasSavedDraft(true)
@@ -177,16 +193,74 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     return () => window.clearTimeout(timeout)
   }, [draft, isAuthenticated, isDirty, open])
 
+  const selectVersion = (id: number) => {
+    const version = versions.find((item) => item.id === id)
+    if (!version) return
+    if (isDirty && !window.confirm('Switch versions and discard unsaved changes?')) return
+    setActiveDraftId(version.id)
+    setActiveDraftName(version.name)
+    setDraft(version.content)
+    setSavedDraft(version.content)
+    setSavedAt(version.updatedAt)
+    setHasSavedDraft(true)
+    setStatus('')
+  }
+
+  const saveAsNewVersion = async () => {
+    const suggested = `Draft ${versions.length + 1}`
+    const name = window.prompt('Name this new draft version:', suggested)?.trim()
+    if (!name) return
+    const saved = await saveDraft(false, { asNew: true, name })
+    if (saved) setStatus(`Saved as ${name}.`)
+  }
+
+  const duplicateVersion = async () => {
+    const name = window.prompt('Name the duplicated version:', `Copy of ${activeDraftName}`)?.trim()
+    if (!name) return
+    const saved = await saveDraft(false, { asNew: true, name })
+    if (saved) setStatus(`Duplicated as ${name}.`)
+  }
+
+  const renameVersion = async () => {
+    if (!activeDraftId) return
+    const name = window.prompt('Rename this draft version:', activeDraftName)?.trim()
+    if (!name || name === activeDraftName) return
+    try {
+      const renamed = await renameCaptionDraftAction(activeDraftId, name)
+      setActiveDraftName(renamed.name)
+      setSavedAt(renamed.updatedAt)
+      setVersions((items) => items.map((item) => item.id === activeDraftId ? { ...item, name: renamed.name, updatedAt: renamed.updatedAt } : item))
+      setStatus(`Renamed to ${renamed.name}.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Draft could not be renamed.')
+    }
+  }
+
   const deleteDraft = async () => {
     if (!window.confirm('Delete this private draft? The original caption will not change.')) return
     setWorking(true)
     try {
-      await deleteCaptionDraftAction(captionId)
-      setDraft(originalCaption)
-      setSavedDraft(originalCaption)
-      setHasSavedDraft(false)
-      setSavedAt(null)
-      setStatus('Private draft deleted. Original caption unchanged.')
+      if (!activeDraftId) return
+      await deleteCaptionDraftAction(activeDraftId)
+      const remaining = versions.filter((item) => item.id !== activeDraftId)
+      setVersions(remaining)
+      if (remaining.length) {
+        const next = remaining[0]
+        setActiveDraftId(next.id)
+        setActiveDraftName(next.name)
+        setDraft(next.content)
+        setSavedDraft(next.content)
+        setSavedAt(next.updatedAt)
+        setHasSavedDraft(true)
+      } else {
+        setActiveDraftId(null)
+        setActiveDraftName('Draft 1')
+        setDraft(originalCaption)
+        setSavedDraft(originalCaption)
+        setHasSavedDraft(false)
+        setSavedAt(null)
+      }
+      setStatus('Draft version deleted. Original caption unchanged.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Draft could not be deleted.')
     } finally {
@@ -253,6 +327,25 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
                 )}
               </figure>
               <div className="flex flex-col gap-4">
+                {isAuthenticated && (
+                  <div className="border border-primary/25 p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs tracking-[0.16em] text-primary">DRAFT VERSIONS ({versions.length})</p>
+                      {activeDraftId && <button type="button" onClick={renameVersion} className="text-xs font-semibold text-primary hover:underline">RENAME</button>}
+                    </div>
+                    {versions.length ? (
+                      <select
+                        value={activeDraftId || ''}
+                        onChange={(event) => selectVersion(Number(event.target.value))}
+                        className="mt-3 w-full border border-primary/30 bg-background px-3 py-2 font-semibold outline-none focus:border-primary"
+                      >
+                        {versions.map((version) => <option key={version.id} value={version.id}>{version.name}</option>)}
+                      </select>
+                    ) : (
+                      <p className="mt-2 text-sm text-muted-foreground">Your first edit will become Draft 1.</p>
+                    )}
+                  </div>
+                )}
                 <div className="border border-primary/20 bg-primary/5 p-4">
                   <p className="text-xs tracking-[0.16em] text-muted-foreground">ORIGINAL CAPTION</p>
                   <p className="mt-2 text-sm leading-relaxed">{originalCaption}</p>
@@ -282,6 +375,8 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
                   <button type="button" onClick={copyText} disabled={!draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY TEXT</button>
                   <button type="button" onClick={() => makeImage('copy')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY IMAGE</button>
                   <button type="button" onClick={() => makeImage('download')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">DOWNLOAD PNG</button>
+                  {isAuthenticated && <button type="button" onClick={saveAsNewVersion} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">SAVE AS NEW VERSION</button>}
+                  {isAuthenticated && activeDraftId && <button type="button" onClick={duplicateVersion} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">DUPLICATE VERSION</button>}
                   {hasSavedDraft && <button type="button" onClick={deleteDraft} disabled={working} className="rounded-lg border border-red-500/40 px-4 py-3 font-semibold text-red-500 hover:bg-red-500/10 sm:col-span-2">DELETE DRAFT</button>}
                 </div>
                 {status && <p className="text-sm text-primary">{status}</p>}

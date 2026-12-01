@@ -7,7 +7,9 @@ import { Search } from "lucide-react";
 import { fetchCaptionDraftsAction } from "@/app/actions/captions/caption-drafts";
 
 type Draft = {
+  draftId: number;
   captionId: string;
+  name: string;
   content: string;
   updatedAt: string;
   originalContent: string;
@@ -82,7 +84,7 @@ export default function DraftsPage() {
       <div className="grid gap-6 md:grid-cols-2">
         {filtered.map((draft) => (
           <Link
-            key={draft.captionId}
+            key={draft.draftId}
             href={`/top-100/all-time?caption=${draft.captionId}`}
             className="group grid overflow-hidden border bg-card sm:grid-cols-[180px_1fr]"
           >
@@ -90,7 +92,7 @@ export default function DraftsPage() {
               <Image src={draft.imageUrl} alt="Meme draft" fill className="object-contain" unoptimized />
             </div>
             <div className="flex min-w-0 flex-col p-5">
-              <p className="text-xs font-bold uppercase tracking-widest text-primary">My Draft</p>
+              <p className="text-xs font-bold uppercase tracking-widest text-primary">{draft.name}</p>
               <p className="mt-2 line-clamp-3 font-semibold">{draft.content}</p>
               <p className="mt-5 text-xs font-bold uppercase tracking-widest text-muted-foreground">Original Caption</p>
               <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{draft.originalContent}</p>
