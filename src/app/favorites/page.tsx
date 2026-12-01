@@ -1,11 +1,18 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { deleteSaveAction, fetchSavedCaptionsAction } from "@/app/actions/captions";
+import {
+  addCaptionToCollectionAction,
+  createBookmarkCollectionAction,
+  deleteSaveAction,
+  fetchBookmarkCollectionsAction,
+  fetchSavedCaptionsAction,
+  removeCaptionFromCollectionAction,
+} from "@/app/actions/captions";
 import { checkAuthStatusAction } from "@/app/actions/auth/check-auth-status";
 import { useToast } from "@/hooks/use-toast";
 import { IconChevronDown } from "@tabler/icons-react";
-import { Bookmark } from "lucide-react";
+import { Bookmark, Folder, FolderPlus } from "lucide-react";
 import ShareModal from "@/components/share-modal";
 import { FavoritesGridSkeleton } from "@/components/ui/image-grid-skeleton";
 import { CaptionModal } from "@/components/ui/caption-modal";
@@ -25,6 +32,8 @@ type SavedCaption = {
   image_additional_context?: string | null;
   image_celebrity_recognition?: string | null;
 };
+
+type BookmarkCollection = { id: number; name: string; captionIds: string[] };
 
 const parseImageUrl = (url: string) => {
   // expects: https://images.domain.com/<userId>/<imageId>.<ext>
@@ -56,11 +65,17 @@ export default function SavedCaptionsPage() {
   const [visibleCount, setVisibleCount] = useState(8);
   const [itemsPerPage, setItemsPerPage] = useState(8);
   const [searchTerm, setSearchTerm] = useState("");
+  const [collections, setCollections] = useState<BookmarkCollection[]>([]);
+  const [activeCollectionId, setActiveCollectionId] = useState<number | "all">("all");
   const router = useRouter();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const normalizedSearchTerm = searchTerm.trim().toLowerCase();
   const filteredCaptions = savedCaptions.filter((caption) => {
+    if (activeCollectionId !== "all") {
+      const collection = collections.find((item) => item.id === activeCollectionId);
+      if (!collection?.captionIds.includes(caption.id)) return false;
+    }
     if (!normalizedSearchTerm) return true;
     return [
       caption.content,
@@ -85,9 +100,13 @@ export default function SavedCaptionsPage() {
           router.push("/login");
           return;
         }
-        const captions = await fetchSavedCaptionsAction();
+        const [captions, collectionItems] = await Promise.all([
+          fetchSavedCaptionsAction(),
+          fetchBookmarkCollectionsAction(),
+        ]);
         if (isActive) {
           setSavedCaptions(captions);
+          setCollections(collectionItems);
         }
       } catch (error) {
         console.error("Error fetching saved captions:", error);
@@ -197,6 +216,35 @@ export default function SavedCaptionsPage() {
     setSelectedIndex(null);
   };
 
+  const createCollection = async () => {
+    const name = window.prompt("Name your new collection:")?.trim();
+    if (!name) return;
+    try {
+      const created = await createBookmarkCollectionAction(name);
+      setCollections((items) => [...items, { ...created, captionIds: [] }]);
+      setActiveCollectionId(created.id);
+      setVisibleCount(itemsPerPage);
+    } catch (error) {
+      toast({ title: "Collection could not be created", description: error instanceof Error ? error.message : "Please try another name." });
+    }
+  };
+
+  const toggleCollectionMembership = async (collectionId: number, captionId: string) => {
+    const collection = collections.find((item) => item.id === collectionId);
+    if (!collection) return;
+    const isIncluded = collection.captionIds.includes(captionId);
+    setCollections((items) => items.map((item) => item.id === collectionId
+      ? { ...item, captionIds: isIncluded ? item.captionIds.filter((id) => id !== captionId) : [...item.captionIds, captionId] }
+      : item));
+    try {
+      if (isIncluded) await removeCaptionFromCollectionAction(collectionId, captionId);
+      else await addCaptionToCollectionAction(collectionId, captionId);
+    } catch (error) {
+      setCollections((items) => items.map((item) => item.id === collectionId ? collection : item));
+      toast({ title: "Collection could not be updated", description: error instanceof Error ? error.message : "Please try again." });
+    }
+  };
+
   return (
     <div className="flex-1 w-full flex flex-col gap-8 p-4 relative">
       <div className="w-full">
@@ -253,6 +301,28 @@ export default function SavedCaptionsPage() {
               </div>
               <span className="text-muted-foreground text-xs sm:text-sm">per page</span>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setActiveCollectionId("all")}
+              className={`rounded-full border px-4 py-2 text-sm transition-colors ${activeCollectionId === "all" ? "border-primary bg-primary text-primary-foreground" : "border-primary/25 hover:bg-primary/10"}`}
+            >
+              All favorites ({savedCaptions.length})
+            </button>
+            {collections.map((collection) => (
+              <button
+                key={collection.id}
+                type="button"
+                onClick={() => { setActiveCollectionId(collection.id); setVisibleCount(itemsPerPage); }}
+                className={`flex items-center gap-2 rounded-full border px-4 py-2 text-sm transition-colors ${activeCollectionId === collection.id ? "border-primary bg-primary text-primary-foreground" : "border-primary/25 hover:bg-primary/10"}`}
+              >
+                <Folder className="h-4 w-4" /> {collection.name} ({collection.captionIds.length})
+              </button>
+            ))}
+            <button type="button" onClick={createCollection} className="flex items-center gap-2 rounded-full border border-dashed border-primary/40 px-4 py-2 text-sm text-primary hover:bg-primary/10">
+              <FolderPlus className="h-4 w-4" /> New collection
+            </button>
           </div>
         </div>
       </div>
@@ -330,6 +400,24 @@ export default function SavedCaptionsPage() {
 
                       {/* Bottom Action Bar */}
                       <div className="p-3 bg-[#1a1a1a] border-t border-white/10 flex-shrink-0">
+                        {collections.length > 0 && (
+                          <div className="mb-3 flex flex-wrap gap-1.5" onClick={(event) => event.stopPropagation()}>
+                            {collections.map((collection) => {
+                              const included = collection.captionIds.includes(caption.id);
+                              return (
+                                <button
+                                  key={collection.id}
+                                  type="button"
+                                  onClick={() => toggleCollectionMembership(collection.id, caption.id)}
+                                  className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${included ? "border-primary bg-primary text-primary-foreground" : "border-white/20 text-white/70 hover:border-primary"}`}
+                                  aria-pressed={included}
+                                >
+                                  {included ? "✓ " : "+ "}{collection.name}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                         <div className="flex items-center justify-between">
                           <div
                             className="p-2 hover:bg-white/10 rounded transition-colors
