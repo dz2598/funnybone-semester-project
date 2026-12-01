@@ -7,6 +7,8 @@ import {
   fetchCaptionDraftAction,
   saveCaptionDraftAction,
 } from '@/app/actions/captions/caption-drafts'
+import { checkAuthStatusAction } from '@/app/actions/auth/check-auth-status'
+import { LoginPromptModal } from '@/components/ui/login-prompt-modal'
 
 type Props = {
   captionId: string
@@ -73,6 +75,8 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
   const [hasSavedDraft, setHasSavedDraft] = useState(false)
   const [working, setWorking] = useState(false)
   const [status, setStatus] = useState('')
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [showLoginPrompt, setShowLoginPrompt] = useState(false)
   const isDirty = draft.trim() !== savedDraft.trim()
 
   useEffect(() => {
@@ -94,6 +98,13 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     setStatus('')
     setOpen(true)
     try {
+      const auth = await checkAuthStatusAction()
+      const signedIn = auth.isAuthenticated && !auth.isAnonymous
+      setIsAuthenticated(signedIn)
+      if (!signedIn) {
+        setStatus('Sign in to save this private draft. Copy and download still work.')
+        return
+      }
       const existing = await fetchCaptionDraftAction(captionId)
       if (existing) {
         setDraft(existing)
@@ -101,11 +112,18 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         setHasSavedDraft(true)
       }
     } catch {
-      setStatus('Sign in to save this draft. Copy and download still work.')
+      setStatus('Draft could not be loaded. Copy and download still work.')
     }
   }
 
   const saveDraft = async (showStatus = true) => {
+    if (!isAuthenticated) {
+      if (showStatus) {
+        setOpen(false)
+        setShowLoginPrompt(true)
+      }
+      return false
+    }
     try {
       const saved = await saveCaptionDraftAction(captionId, draft)
       setDraft(saved.content)
@@ -137,7 +155,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
 
   const copyText = async () => {
     await navigator.clipboard.writeText(draft.trim())
-    const saved = await saveDraft(false)
+    const saved = isAuthenticated ? await saveDraft(false) : false
     setStatus(saved ? 'Caption copied and draft saved.' : 'Caption copied.')
   }
 
@@ -158,7 +176,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         link.click()
         URL.revokeObjectURL(url)
       }
-      const saved = await saveDraft(false)
+      const saved = isAuthenticated ? await saveDraft(false) : false
       setStatus(`${mode === 'copy' ? 'Image copied' : 'PNG downloaded'}${saved ? ' and draft saved' : ''}.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Image could not be created.')
@@ -201,7 +219,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
                   <button type="button" onClick={() => setDraft(originalCaption)} disabled={working || draft === originalCaption} className="text-primary hover:underline disabled:opacity-40">RESET TO ORIGINAL</button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <button type="button" onClick={() => saveDraft()} disabled={working || !draft.trim() || (hasSavedDraft && !isDirty)} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50">{isDirty ? 'SAVE CHANGES' : hasSavedDraft ? 'SAVED' : 'SAVE DRAFT'}</button>
+                  <button type="button" onClick={() => saveDraft()} disabled={working || !draft.trim() || (isAuthenticated && hasSavedDraft && !isDirty)} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50">{!isAuthenticated ? 'SIGN IN TO SAVE DRAFT' : isDirty ? 'SAVE CHANGES' : hasSavedDraft ? 'SAVED' : 'SAVE DRAFT'}</button>
                   <button type="button" onClick={copyText} disabled={!draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY TEXT</button>
                   <button type="button" onClick={() => makeImage('copy')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY IMAGE</button>
                   <button type="button" onClick={() => makeImage('download')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">DOWNLOAD PNG</button>
@@ -214,6 +232,14 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         </div>,
         document.body
       )}
+      <LoginPromptModal
+        open={showLoginPrompt}
+        onOpenChange={setShowLoginPrompt}
+        onProceed={() => {
+          sessionStorage.setItem('crackd-return-to', window.location.href)
+          window.location.assign('/login')
+        }}
+      />
     </>
   )
 }
