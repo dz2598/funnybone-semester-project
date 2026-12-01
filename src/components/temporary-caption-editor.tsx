@@ -33,7 +33,24 @@ function wrapCaption(context: CanvasRenderingContext2D, text: string, maxWidth: 
   return lines.length ? lines : ['']
 }
 
-async function createDraftImage(imageUrl: string, caption: string) {
+type CaptionPlacement = 'above' | 'below'
+
+function relativeSaveTime(value: string | null) {
+  if (!value) return ''
+  const seconds = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 1000))
+  if (seconds < 10) return 'Saved just now'
+  if (seconds < 60) return `Saved ${seconds}s ago`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `Saved ${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return `Saved ${hours}h ago`
+}
+
+async function createDraftImage(
+  imageUrl: string,
+  caption: string,
+  placement: CaptionPlacement
+) {
   const response = await fetch(imageUrl)
   if (!response.ok) throw new Error('Image could not be loaded.')
   const bitmap = await createImageBitmap(await response.blob())
@@ -54,12 +71,14 @@ async function createDraftImage(imageUrl: string, caption: string) {
   canvas.height = imageHeight + captionHeight
   context.fillStyle = '#050505'
   context.fillRect(0, 0, canvas.width, canvas.height)
-  context.drawImage(bitmap, 0, 0, width, imageHeight)
+  const imageY = placement === 'above' ? captionHeight : 0
+  const captionY = placement === 'above' ? 0 : imageHeight
+  context.drawImage(bitmap, 0, imageY, width, imageHeight)
   context.fillStyle = '#fff'
   context.font = `700 ${fontSize}px Arial, Helvetica, sans-serif`
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  const firstY = imageHeight + (captionHeight - lines.length * lineHeight) / 2 + lineHeight / 2
+  const firstY = captionY + (captionHeight - lines.length * lineHeight) / 2 + lineHeight / 2
   lines.forEach((text, index) => context.fillText(text, width / 2, firstY + index * lineHeight))
   bitmap.close()
 
@@ -77,6 +96,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
   const [status, setStatus] = useState('')
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [showLoginPrompt, setShowLoginPrompt] = useState(false)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
+  const [, setClock] = useState(0)
+  const [placement, setPlacement] = useState<CaptionPlacement>('below')
   const isDirty = draft.trim() !== savedDraft.trim()
 
   useEffect(() => {
@@ -85,6 +107,12 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [open, isDirty])
+
+  useEffect(() => {
+    if (!open || !savedAt) return
+    const interval = window.setInterval(() => setClock((value) => value + 1), 15000)
+    return () => window.clearInterval(interval)
+  }, [open, savedAt])
 
   const requestClose = () => {
     if (isDirty && !window.confirm('Discard your unsaved caption changes?')) return
@@ -95,6 +123,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
     setDraft(originalCaption)
     setSavedDraft(originalCaption)
     setHasSavedDraft(false)
+    setSavedAt(null)
     setStatus('')
     setOpen(true)
     try {
@@ -107,9 +136,10 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       }
       const existing = await fetchCaptionDraftAction(captionId)
       if (existing) {
-        setDraft(existing)
-        setSavedDraft(existing)
+        setDraft(existing.content)
+        setSavedDraft(existing.content)
         setHasSavedDraft(true)
+        setSavedAt(existing.updatedAt)
       }
     } catch {
       setStatus('Draft could not be loaded. Copy and download still work.')
@@ -129,6 +159,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       setDraft(saved.content)
       setSavedDraft(saved.content)
       setHasSavedDraft(true)
+      setSavedAt(saved.updatedAt)
       if (showStatus) setStatus('Private draft saved.')
       return true
     } catch (error) {
@@ -136,6 +167,15 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       return false
     }
   }
+
+  useEffect(() => {
+    if (!open || !isAuthenticated || !isDirty || !draft.trim()) return
+    const timeout = window.setTimeout(async () => {
+      const saved = await saveDraft(false)
+      if (saved) setStatus('Changes auto-saved.')
+    }, 1500)
+    return () => window.clearTimeout(timeout)
+  }, [draft, isAuthenticated, isDirty, open])
 
   const deleteDraft = async () => {
     if (!window.confirm('Delete this private draft? The original caption will not change.')) return
@@ -145,6 +185,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       setDraft(originalCaption)
       setSavedDraft(originalCaption)
       setHasSavedDraft(false)
+      setSavedAt(null)
       setStatus('Private draft deleted. Original caption unchanged.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Draft could not be deleted.')
@@ -162,7 +203,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
   const makeImage = async (mode: 'copy' | 'download') => {
     setWorking(true)
     try {
-      const blob = await createDraftImage(imageUrl, draft)
+      const blob = await createDraftImage(imageUrl, draft, placement)
       if (mode === 'copy') {
         if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
           throw new Error('Image copy is not supported by this browser.')
@@ -201,10 +242,15 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
               <button type="button" onClick={requestClose} className="text-muted-foreground hover:text-foreground">Close ×</button>
             </header>
             <div className="grid gap-6 p-5 md:grid-cols-[1.2fr_0.8fr]">
-              <figure className="overflow-hidden border border-primary/25 bg-black">
+              <figure className="flex flex-col overflow-hidden border border-primary/25 bg-black">
+                {placement === 'above' && (
+                  <figcaption className="border-b border-white/20 p-5 text-center text-lg font-bold text-white">{draft || 'Your caption will appear here.'}</figcaption>
+                )}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={imageUrl} alt="Draft preview" className="max-h-[58vh] w-full object-contain" />
-                <figcaption className="border-t border-white/20 p-5 text-center text-lg font-bold text-white">{draft || 'Your caption will appear here.'}</figcaption>
+                {placement === 'below' && (
+                  <figcaption className="border-t border-white/20 p-5 text-center text-lg font-bold text-white">{draft || 'Your caption will appear here.'}</figcaption>
+                )}
               </figure>
               <div className="flex flex-col gap-4">
                 <div className="border border-primary/20 bg-primary/5 p-4">
@@ -214,8 +260,21 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
                 <label htmlFor={`draft-${captionId}`} className="text-xs tracking-[0.16em] text-primary">MY DRAFT</label>
                 <textarea id={`draft-${captionId}`} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={500} rows={7} className="min-h-40 resize-y border border-primary/30 bg-background p-4 outline-none focus:border-primary" />
                 <p className="text-sm text-muted-foreground">Saved privately with this original meme. The published caption will not change.</p>
+                <fieldset className="flex flex-wrap gap-2" aria-label="Caption position in copied or downloaded image">
+                  <legend className="mb-2 text-xs tracking-[0.16em] text-primary">CAPTION POSITION</legend>
+                  {(['above', 'below'] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setPlacement(option)}
+                      className={`rounded-lg border px-3 py-2 text-sm font-semibold ${placement === option ? 'border-primary bg-primary text-primary-foreground' : 'border-primary/30 hover:bg-primary/10'}`}
+                    >
+                      {option === 'above' ? 'ABOVE IMAGE' : 'BELOW IMAGE'}
+                    </button>
+                  ))}
+                </fieldset>
                 <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className={isDirty ? 'text-amber-500' : 'text-emerald-500'}>{isDirty ? 'UNSAVED CHANGES' : hasSavedDraft ? 'DRAFT SAVED' : 'NO SAVED DRAFT'}</span>
+                  <span className={isDirty ? 'text-amber-500' : 'text-emerald-500'}>{isDirty ? 'UNSAVED CHANGES' : hasSavedDraft ? relativeSaveTime(savedAt) : 'NO SAVED DRAFT'}</span>
                   <button type="button" onClick={() => setDraft(originalCaption)} disabled={working || draft === originalCaption} className="text-primary hover:underline disabled:opacity-40">RESET TO ORIGINAL</button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -236,7 +295,9 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
         open={showLoginPrompt}
         onOpenChange={setShowLoginPrompt}
         onProceed={() => {
-          sessionStorage.setItem('crackd-return-to', window.location.href)
+          const returnTo = new URL(window.location.href)
+          returnTo.searchParams.set('caption', captionId)
+          sessionStorage.setItem('crackd-return-to', returnTo.href)
           window.location.assign('/login')
         }}
       />

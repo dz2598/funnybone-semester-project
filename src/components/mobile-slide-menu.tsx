@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { X, Menu, Sparkles, TrendingUp, Heart, Image as ImageIcon } from "lucide-react";
+import { X, Menu, Sparkles, TrendingUp, Heart, Image as ImageIcon, FilePenLine } from "lucide-react";
 import { UserHeaderMenu } from "./user-header-menu";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -67,6 +67,11 @@ export default function MobileSlideMenu({
   ];
 
   const accountItems = [
+    {
+      label: "Drafts",
+      href: "/drafts",
+      icon: FilePenLine,
+    },
     {
       label: "Images",
       href: "/my-images",

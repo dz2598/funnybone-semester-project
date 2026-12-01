@@ -111,6 +111,7 @@ export default function PopularCaptionsPageClient({
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [savedCaptions, setSavedCaptions] = useState<string[]>([]);
   const isFirstLoad = useRef(true);
+  const didRestoreCaption = useRef(false);
 
   const [filter, setFilter] = useState<PopularCaptionsFilter>(initialFilter);
   const filterHrefs: Partial<Record<PopularCaptionsFilter, string>> = {
@@ -119,6 +120,18 @@ export default function PopularCaptionsPageClient({
     year: pastYearHref,
     all: allTimeHref,
   };
+
+  useEffect(() => {
+    if (didRestoreCaption.current || popularCaptions.length === 0) return;
+    didRestoreCaption.current = true;
+    const url = new URL(window.location.href);
+    const captionId = url.searchParams.get("caption");
+    if (!captionId) return;
+    const index = popularCaptions.findIndex((caption) => caption.id === captionId);
+    if (index >= 0) setSelectedIndex(index);
+    url.searchParams.delete("caption");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [popularCaptions]);
 
   useEffect(() => {
     if (isFirstLoad.current) {
