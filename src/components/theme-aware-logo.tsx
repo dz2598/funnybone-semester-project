@@ -1,5 +1,13 @@
+import { createClient } from "@/utils/supabase/server";
 import { ThemeAwareLogoClient } from "./theme-aware-logo-client";
 
 export async function ThemeAwareLogo() {
-  return <ThemeAwareLogoClient />;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const isAuthenticated = !!user;
+
+  return <ThemeAwareLogoClient isAuthenticated={isAuthenticated} />;
 }

@@ -2,10 +2,10 @@
 
 import { redirect } from "next/navigation";
 
-import { createAuthClient } from "@/utils/supabase/auth-server";
+import { createClient } from "@/utils/supabase/server";
 
 export const signOutAction = async () => {
-  const supabase = await createAuthClient();
+  const supabase = await createClient();
   await supabase.auth.signOut({ scope: "local" });
   return redirect("/login");
 };

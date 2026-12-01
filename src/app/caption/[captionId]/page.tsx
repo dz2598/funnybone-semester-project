@@ -9,8 +9,6 @@ import {
 } from '@/app/actions/captions'
 import { CaptionViewV2 } from '@/components/ui/caption-view-v2'
 import { useToast } from '@/hooks/use-toast'
-import { RecentViewRecorder } from '@/components/recent-view-recorder'
-import { CollectionPicker } from '@/components/collection-picker'
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.crackd.ai'
 
@@ -107,10 +105,6 @@ export default function CaptionPage({ params }: CaptionPageProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex items-start justify-center px-4 pb-8 pt-2">
-      <RecentViewRecorder captionId={captionData.id} />
-      <div className="fixed right-5 top-28 z-30 rounded-full border bg-background shadow-lg">
-        <CollectionPicker captionId={captionData.id} />
-      </div>
       <CaptionViewV2
         id={captionData.id}
         imageUrl={captionData.image_url}

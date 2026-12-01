@@ -1,13 +1,7 @@
 import { fetchPopularCaptionsAction } from "@/app/actions/captions/fetch-popular-captions-action";
-import type { MyMemesSection } from "@/app/actions/captions/fetch-popular-captions-action";
 import { fetchUserCaptionVotesAction } from "@/app/actions/captions";
 import { checkAuthStatusAction } from "@/app/actions/auth/check-auth-status";
 import PopularCaptionsPageClient from "@/components/popular-captions-page-client";
-import { redirect } from "next/navigation";
-import {
-  fetchMyMemeStatsAction,
-  fetchUserProfileAction,
-} from "@/app/actions/profile";
 
 type PopularCaptionsFilter = "all" | "year" | "past30" | "week";
 
@@ -16,8 +10,6 @@ type PopularCaption = {
   content: string;
   image_url: string;
   like_count: number;
-  upvote_count: number;
-  downvote_count: number;
   is_common_use: boolean;
   created_at: string;
 };
@@ -28,29 +20,21 @@ interface PopularCaptionsPageProps {
   pastMonthHref?: string;
   pastYearHref?: string;
   allTimeHref?: string;
-  initialSection?: MyMemesSection;
 }
 
 export default async function PopularCaptionsPage({
-  initialFilter = "all",
+  initialFilter = "week",
   pastWeekHref,
   pastMonthHref,
   pastYearHref,
   allTimeHref,
-  initialSection = "liked",
 }: PopularCaptionsPageProps) {
+  const captions = (await fetchPopularCaptionsAction(
+    100,
+    initialFilter
+  )) as PopularCaption[];
   const auth = await checkAuthStatusAction();
   const isAuthenticated = auth.isAuthenticated && !auth.isAnonymous;
-
-  if (!isAuthenticated) {
-    redirect("/login");
-  }
-
-  const [captions, profile, stats] = await Promise.all([
-    fetchPopularCaptionsAction(100, initialFilter, initialSection) as Promise<PopularCaption[]>,
-    fetchUserProfileAction(),
-    fetchMyMemeStatsAction(),
-  ]);
 
   let initialUserVotes: Record<string, 1 | -1 | null> = {};
   if (isAuthenticated && captions.length > 0) {
@@ -68,13 +52,6 @@ export default async function PopularCaptionsPage({
       initialCaptions={captions}
       initialUserVotes={initialUserVotes}
       initialIsAuthenticated={isAuthenticated}
-      initialSection={initialSection}
-      profileSummary={{
-        name: [profile.first_name, profile.last_name].filter(Boolean).join(" ") || profile.email,
-        avatarUrl: profile.avatar_url,
-        posts: stats.posts,
-        likes: stats.likes,
-      }}
     />
   );
 }

@@ -13,7 +13,6 @@ import { BookmarkButton } from "@/components/ui/bookmark-button";
 import { buildCaptionShareUrl } from "@/utils/site-url";
 import { BrandImage } from "@/components/brand-image";
 import { Input } from "@/components/ui/input";
-import { CollectionPicker } from "@/components/collection-picker";
 
 const THUMBNAIL_SIZES = [320, 480, 640, 750, 828, 1080, 1200, 1920, 2048, 3840] as const;
 
@@ -344,9 +343,6 @@ export default function SavedCaptionsPage() {
                               }}
                               size={20}
                             />
-                          </div>
-                          <div onClick={(e) => e.stopPropagation()}>
-                            <CollectionPicker captionId={caption.id} />
                           </div>
                           <div
                             className="p-2 hover:bg-white/10 rounded transition-colors

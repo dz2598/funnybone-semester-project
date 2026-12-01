@@ -3,7 +3,11 @@
 import React, { useEffect, useState } from "react";
 import {
   fetchUserProfileAction,
+  fetchUserEmailAction,
   updateUserProfileAction,
+  fetchDormsAction,
+  fetchUserDormAction,
+  updateUserDormAction,
 } from "@/app/actions/profile";
 import {
   deleteAccountAction,
@@ -33,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Eye, EyeOff } from "lucide-react";
+import { fetchUserProviderTypeAction } from "../actions/profile/fetch-user-provider-type";
 
 interface UserProfile {
   id: string;
@@ -41,39 +46,22 @@ interface UserProfile {
   email: string;
   created_datetime_utc: string;
   modified_datetime_utc: string;
-  dorm: string;
-  school: string;
-  major: string;
-  class_year: string;
-  avatar_url: string;
 }
 
-const dormOptions = [
-  "Carman", "Furnald", "Hartley", "John Jay", "McBain", "Schapiro",
-  "Wallach", "Wien", "East Campus", "Broadway", "Nussbaum", "River",
-  "Ruggles", "Woodbridge", "Off Campus / Other",
-];
-
-const schoolOptions = [
-  "Columbia College", "Columbia Engineering", "School of General Studies",
-  "Barnard College", "Graduate School", "Other",
-];
-
-const classYearOptions = ["First Year", "Sophomore", "Junior", "Senior", "Graduate Student", "Alumni"];
+interface Dorm {
+  id: string;
+  short_name: string;
+}
 
 export default function ProfilePage() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [firstName, setFirstName] = useState<string>("");
   const [lastName, setLastName] = useState<string>("");
-  const [dorm, setDorm] = useState<string>("");
-  const [school, setSchool] = useState<string>("");
-  const [major, setMajor] = useState<string>("");
-  const [classYear, setClassYear] = useState<string>("");
-  const [avatarUrl, setAvatarUrl] = useState<string>("");
+  const [dormId, setDormId] = useState<string>("");
+  const [dorms, setDorms] = useState<Dorm[]>([]);
   const [email, setEmail] = useState<string>("");
   const [password, setPassword] = useState<string>("");
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loading, setLoading] = useState<boolean>(false);
   const [editing, setEditing] = useState<boolean>(false);
   // State to toggle password visibility
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -82,45 +70,33 @@ export default function ProfilePage() {
   const [hasPassword, setHasPassword] = useState<boolean>(true);
   const [showDeleteDialog, setShowDeleteDialog] = useState<boolean>(false);
 
-  const hasUnsavedChanges = userProfile !== null && (
-    firstName !== (userProfile.first_name ?? "") ||
-    lastName !== (userProfile.last_name ?? "") ||
-    dorm !== userProfile.dorm ||
-    school !== userProfile.school ||
-    major !== userProfile.major ||
-    classYear !== userProfile.class_year ||
-    password.length > 0
-  );
-
   useEffect(() => {
     const fetchProfile = async () => {
       try {
         const profile = await fetchUserProfileAction();
+        const userEmail = await fetchUserEmailAction();
+        const userProviderType = await fetchUserProviderTypeAction();
+        const dormsList = await fetchDormsAction();
+        const userDormId = await fetchUserDormAction();
 
         // Combine profile data with email
         const profileWithEmail = {
           ...profile,
-          email: profile.email,
+          email: userEmail ?? "",
         };
         setUserProfile(profileWithEmail);
         setFirstName(profile.first_name || "");
         setLastName(profile.last_name || "");
-        setDorm(profile.dorm);
-        setSchool(profile.school);
-        setMajor(profile.major);
-        setClassYear(profile.class_year);
-        setAvatarUrl(profile.avatar_url);
-        setEmail(profile.email);
-        setHasPassword(profile.provider === "email");
+        setDormId(userDormId ? String(userDormId) : "");
+        setDorms(dormsList);
+        setEmail(userEmail ?? "");
+        setHasPassword(userProviderType === "email");
       } catch (error) {
         console.error("Error fetching profile:", error);
-        setLoadError("We could not load your Humor Project profile. Please sign in again.");
         toast({
           title: "Error",
           description: "Failed to fetch user profile.",
         });
-      } finally {
-        setLoading(false);
       }
     };
 
@@ -133,15 +109,22 @@ export default function ProfilePage() {
 
     try {
       // Update user profile info
-      const updatedProfile = await updateUserProfileAction(
-        firstName,
-        lastName,
-        dorm,
-        school,
-        major,
-        classYear
-      );
+      const updatedProfile = await updateUserProfileAction(firstName, lastName);
       setUserProfile(updatedProfile);
+
+      // Update dorm mapping
+      try {
+        await updateUserDormAction(dormId || null);
+        // Update the original dorm ID to the new value after successful save
+      } catch (dormError) {
+        console.error("Error updating dorm:", dormError);
+        toast({
+          title: "Error",
+          description: "Failed to update dorm. Please try again.",
+          variant: "destructive",
+        });
+        return;
+      }
 
       // If email is modified, update it using Supabase Auth
       if (userProfile && email !== userProfile.email) {
@@ -234,26 +217,10 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading) {
+  if (loading || userProfile === null) {
     return (
       <div className="flex justify-center items-center h-screen">
         <Spinner size="xl" />
-      </div>
-    );
-  }
-
-  if (loadError || userProfile === null) {
-    return (
-      <div className="mx-auto mt-16 max-w-xl px-4">
-        <div className="terminal-panel p-6 text-center">
-          <p className="text-primary text-sm tracking-[0.18em]">[ PROFILE_UNAVAILABLE ]</p>
-          <p className="mt-4 text-foreground">
-            {loadError ?? "We could not load your profile."}
-          </p>
-          <Button asChild className="mt-6">
-            <a href="/login">Sign in again</a>
-          </Button>
-        </div>
       </div>
     );
   }
@@ -262,29 +229,9 @@ export default function ProfilePage() {
     <div className="w-full pb-8 px-4 md:px-0">
       <div className="max-w-full mx-auto">
         <div className="p-6">
-        <div className="mb-8 flex items-center gap-4">
-          <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-primary/40 bg-muted text-xl font-semibold">
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt="Your profile"
-                className="h-full w-full object-cover"
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarUrl("")}
-              />
-            ) : (
-              `${firstName[0] ?? ""}${lastName[0] ?? ""}`.toUpperCase() || email[0]?.toUpperCase() || "U"
-            )}
-          </div>
-          <div>
-            <h1 className="text-2xl font-semibold">
-              {editing ? "Edit Profile" : "Your Profile"}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Synced from your Humor Project account
-            </p>
-          </div>
-        </div>
+        <h1 className="text-2xl font-semibold mb-6">
+          {editing ? "Edit Profile" : "Your Profile"}
+        </h1>
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="flex flex-col sm:flex-row gap-6">
             <div className="space-y-2 flex-1">
@@ -316,53 +263,32 @@ export default function ProfilePage() {
               id="email"
               type="email"
               value={email}
-              readOnly
-              className="opacity-70"
+              onFocus={() => setEditing(true)}
+              onChange={(e) => setEmail(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">Managed by your Humor Project account.</p>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="dorm">Dorm</Label>
-              <Select value={dorm} onValueChange={(value) => { setDorm(value); setEditing(true); }}>
-                <SelectTrigger id="dorm"><SelectValue placeholder="Select your dorm" /></SelectTrigger>
-                <SelectContent className="max-h-[240px]">
-                  {dormOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="school">School</Label>
-              <Select value={school} onValueChange={(value) => { setSchool(value); setEditing(true); }}>
-                <SelectTrigger id="school"><SelectValue placeholder="Select your school" /></SelectTrigger>
-                <SelectContent>
-                  {schoolOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="major">Major</Label>
-              <Input
-                id="major"
-                value={major}
-                placeholder="e.g. Computer Science"
-                onFocus={() => setEditing(true)}
-                onChange={(event) => setMajor(event.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="classYear">Class Year</Label>
-              <Select value={classYear} onValueChange={(value) => { setClassYear(value); setEditing(true); }}>
-                <SelectTrigger id="classYear"><SelectValue placeholder="Select your year" /></SelectTrigger>
-                <SelectContent>
-                  {classYearOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="dorm">Dorm</Label>
+            <Select
+              value={dormId || ""}
+              onValueChange={(value) => {
+                setDormId(value);
+                setEditing(true);
+              }}
+            >
+              <SelectTrigger id="dorm">
+                <SelectValue placeholder="Select your dorm" />
+              </SelectTrigger>
+              <SelectContent position="popper" side="bottom" align="start" 
+              className="max-h-[200px] overflow-y-auto">
+                {dorms.map((dorm) => (
+                  <SelectItem key={dorm.id} value={String(dorm.id)}>
+                    {dorm.short_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {hasPassword && <div className="space-y-2">
@@ -398,17 +324,17 @@ export default function ProfilePage() {
             )}
           </div>}
 
-          {hasUnsavedChanges && (
-            <div className="flex flex-col gap-4 pt-1 sm:flex-row">
-              <SubmitButton
-                disabled={loading}
-                pendingText="Saving..."
-                className="w-full"
-              >
-                Save
-              </SubmitButton>
-            </div>
-          )}
+          <div className="flex flex-col sm:flex-row gap-4 pt-1">
+              <>
+                <SubmitButton
+                  disabled={loading}
+                  pendingText="Saving..."
+                  className="w-full"
+                >
+                  Save
+                </SubmitButton>
+              </>
+          </div>
         </form>
 
         <div className="mt-12 pt-8 border-t border-gray-200 dark:border-gray-800">

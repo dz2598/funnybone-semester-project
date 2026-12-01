@@ -7,9 +7,11 @@ import { cn } from "@/lib/utils";
 export default function NavigationMenu() {
   const pathname = usePathname();
 
-  // Every section is scoped to the signed-in user's profile.
+  // Content browsing items (public discovery + personal collection)
   const navItems = [
-    { label: "My Feed", href: "/" },
+    { label: "Top 100", href: "/" },
+    { label: "Favorites", href: "/favorites" },
+    { label: "Images", href: "/my-images" },
   ];
 
   return (

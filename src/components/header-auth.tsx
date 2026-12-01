@@ -4,13 +4,15 @@ import { Button } from "./ui/button";
 import { UserHeaderMenu } from "./user-header-menu";
 
 export default function AuthButton({ user }: { user: User | null }) {
-  // Funnybone uses the existing Humor Project account; it does not create a
-  // second account in this app.
+  // No user - show login/signup
   if (!user) {
     return (
       <div className="flex gap-2">
         <Button asChild size="sm" variant={"outline"}>
           <Link href="/login">Login</Link>
+        </Button>
+        <Button asChild size="sm" variant={"default"}>
+          <Link href="/sign-up">Sign up</Link>
         </Button>
       </div>
     );
@@ -23,15 +25,13 @@ export default function AuthButton({ user }: { user: User | null }) {
         <Button asChild size="sm" variant={"outline"}>
           <Link href="/login">Login</Link>
         </Button>
+        <Button asChild size="sm" variant={"default"}>
+          <Link href="/sign-up">Sign up</Link>
+        </Button>
       </div>
     );
   }
 
   // Authenticated users get the avatar dropdown
-  const metadata = user.user_metadata ?? {};
-  const avatarUrl = String(
-    metadata.avatar_url ?? metadata.picture ?? metadata.profile_picture ?? ""
-  ).trim();
-
-  return <UserHeaderMenu email={user.email || ""} avatarUrl={avatarUrl} />;
+  return <UserHeaderMenu email={user.email || ""} />;
 }

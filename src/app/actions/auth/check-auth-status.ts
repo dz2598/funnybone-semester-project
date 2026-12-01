@@ -1,9 +1,9 @@
 "use server";
 
-import { createAuthClient } from "@/utils/supabase/auth-server";
+import { createClient } from "@/utils/supabase/server";
 
 export async function checkAuthStatusAction() {
-  const supabase = await createAuthClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

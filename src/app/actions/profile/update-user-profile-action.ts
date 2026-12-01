@@ -1,16 +1,12 @@
 "use server";
 
-import { createAuthClient } from "@/utils/supabase/auth-server";
+import { createClient } from "@/utils/supabase/server";
 
 export const updateUserProfileAction = async (
   firstName: string,
-  lastName: string,
-  dorm: string,
-  school: string,
-  major: string,
-  classYear: string
+  lastName: string
 ) => {
-  const supabase = await createAuthClient();
+  const supabase = await createClient();
 
   const {
     data: { user },
@@ -20,38 +16,25 @@ export const updateUserProfileAction = async (
     throw new Error("User not found.");
   }
 
-  const { error: authError } = await supabase.auth.updateUser({
-    data: {
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({
       first_name: firstName,
       last_name: lastName,
-      full_name: `${firstName} ${lastName}`.trim(),
-      dorm,
-      school,
-      major,
-      class_year: classYear,
-    },
-  });
+      modified_by_user_id: user.id,
+    })
+    .eq("id", user.id)
+    .select()
+    .single();
 
-  if (authError) {
+  if (error) {
+    console.error("Error updating profile:", error.message);
     throw new Error("Failed to update profile.");
   }
 
+  // Return the profile data along with the user's email
   return {
-    id: user.id,
-    first_name: firstName,
-    last_name: lastName,
-    email: user.email ?? "",
-    created_datetime_utc: user.created_at,
-    modified_datetime_utc: new Date().toISOString(),
-    dorm,
-    school,
-    major,
-    class_year: classYear,
-    avatar_url: String(
-      user.user_metadata?.avatar_url ??
-      user.user_metadata?.picture ??
-      user.user_metadata?.profile_picture ??
-      ""
-    ).trim(),
+    ...data,
+    email: user.email,
   };
 };

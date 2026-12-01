@@ -1,9 +1,9 @@
 "use server";
 
-import { createAuthClient } from "@/utils/supabase/auth-server";
+import { createClient } from "@/utils/supabase/server";
 
 export const updatePasswordAction = async (newPassword: string) => {
-  const supabase = await createAuthClient();
+  const supabase = await createClient();
 
   // Fetch the current authenticated user
   const {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { X, Menu, TrendingUp } from "lucide-react";
+import { X, Menu, Sparkles, TrendingUp, Heart, Image as ImageIcon } from "lucide-react";
 import { UserHeaderMenu } from "./user-header-menu";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -12,14 +12,12 @@ interface MobileSlideMenuProps {
   email: string;
   firstName: string | null;
   lastName: string | null;
-  avatarUrl?: string | null;
 }
 
 export default function MobileSlideMenu({
   email,
   firstName,
   lastName,
-  avatarUrl,
 }: MobileSlideMenuProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -52,13 +50,29 @@ export default function MobileSlideMenu({
 
   const navItems = [
     {
-      label: "My Feed",
+      label: "New",
+      href: "/new",
+      icon: Sparkles,
+    },
+    {
+      label: "Top 100",
       href: "/",
       icon: TrendingUp,
     },
+    {
+      label: "Favorites",
+      href: "/favorites",
+      icon: Heart,
+    },
   ];
 
-  const accountItems: Array<{ label: string; href: string; icon: typeof TrendingUp }> = [];
+  const accountItems = [
+    {
+      label: "Images",
+      href: "/my-images",
+      icon: ImageIcon,
+    },
+  ];
 
   return (
     <div className="sm:hidden flex items-center">
@@ -199,7 +213,6 @@ export default function MobileSlideMenu({
                     email={email}
                     firstName={firstName}
                     lastName={lastName}
-                    avatarUrl={avatarUrl}
                     showOnMobile
                   />
                   <div className="flex-1 min-w-0">

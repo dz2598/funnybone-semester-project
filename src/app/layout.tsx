@@ -2,9 +2,13 @@ import { ThemeProvider } from "next-themes";
 import { Poppins, Merriweather_Sans } from "next/font/google";
 import Link from "next/link";
 
+import HeaderAuth from "@/components/header-auth";
+import NavigationMenu from "@/components/navigation-menu";
 import { Toaster } from "@/components/ui/toaster";
-import { createAuthClient } from "@/utils/supabase/auth-server";
+import { createClient } from "@/utils/supabase/server";
 import { BugReportDialog } from "@/components/bug-report-dialog";
+import { ThemeAwareLogo } from "@/components/theme-aware-logo";
+import ThemeToggle from "@/components/ThemeToggle";
 import { ThemeFavicon } from "@/components/theme-favicon";
 import { CaptionGenerationProvider } from "@/components/caption-generation-provider";
 
@@ -26,7 +30,7 @@ const faviconIcons = isProduction
     ];
 const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "support@crackd.ai";
 const instagramUrl = process.env.NEXT_PUBLIC_INSTAGRAM || "https://www.instagram.com/crackd.ai/";
-const brandName = "Campus LOL — My Memes";
+const brandName = appEnvironment === "staging" ? "AlmostCrackd.ai" : "Crackd.ai";
 const metadataImage = isProduction
   ? `${defaultUrl}/crack-dark.svg`
   : `${defaultUrl}/crack-dark-nonprod.svg`;
@@ -35,7 +39,7 @@ export const metadata = {
   metadataBase,
   title: brandName,
   image: metadataImage,
-  description: "Your personal Campus LOL meme archive.",
+  description: "Where your pictures get a sense of humor.",
   icons: {
     icon: faviconIcons
   },
@@ -57,7 +61,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const supabase = await createAuthClient();
+  const supabase = await createClient();
 
   // Get the current authenticated user from Supabase using your custom client
   const {
@@ -86,18 +90,26 @@ export default async function RootLayout({
           <ThemeFavicon />
           <main className="min-h-screen flex flex-col items-center">
             <div className="w-full flex flex-col gap-4">
-              <nav
-                className="flex h-20 w-full justify-center border-b border-primary/20
-                           bg-background/90 backdrop-blur"
-              >
-                <div className="flex w-full max-w-6xl items-center px-5">
-                  <Link
-                    href="/"
-                    className="text-lg font-bold tracking-[0.18em] text-primary
-                               transition-colors hover:text-primary/75"
-                  >
-                    MY MEMES
-                  </Link>
+              <nav className="w-full flex justify-center border-b border-b-foreground/10 h-24">
+                <div
+                  className="w-full max-w-6xl flex justify-between items-center p-3
+                                px-5 text-sm"
+                >
+                  <div className="flex gap-5 items-center font-semibold">
+                    <ThemeAwareLogo />
+                  </div>
+                  <div className="flex items-center gap-4 sm:gap-6">
+                    {/* 
+                      Navigation menu with active route detection -
+                      only show for non-anonymous users
+                    */}
+                    {user && !user.is_anonymous && <NavigationMenu />}
+                    {!user && <ThemeToggle />}
+                    {/* HeaderAuth component */}
+                    <div className="flex items-center text-xs sm:text-sm md:text-base">
+                      <HeaderAuth user={user} />
+                    </div>
+                  </div>
                 </div>
               </nav>
               <div className="flex flex-col gap-8 w-full max-w-6xl mx-auto px-3">
@@ -108,7 +120,7 @@ export default async function RootLayout({
             </div>
 
             {/* Footer */}
-            <footer className="hidden">
+            <footer className="w-full py-14 mt-8">
               {/* Full-width Divider */}
               <div className="w-full h-[1px] bg-muted-foreground/10 my-8" />
               <div className="max-w-6xl mx-auto px-8">

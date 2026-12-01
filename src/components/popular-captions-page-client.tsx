@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fetchPopularCaptionsAction } from "@/app/actions/captions/fetch-popular-captions-action";
-import type { MyMemesSection } from "@/app/actions/captions/fetch-popular-captions-action";
 import {
   toggleCaptionVoteAction,
   fetchUserCaptionVotesAction,
+  insertSaveAction,
+  deleteSaveAction,
+  fetchSavedCaptionsAction,
 } from "@/app/actions/captions";
 import { useToast } from "@/hooks/use-toast";
 import ShareModal from "@/components/share-modal";
@@ -17,6 +19,7 @@ import { checkAuthStatusAction } from "@/app/actions/auth/check-auth-status";
 import Link from "next/link";
 import { ChevronUp, ChevronDown } from "lucide-react";
 import { buildCaptionShareUrl } from "@/utils/site-url";
+import { BrandImage } from "@/components/brand-image";
 import {
   Tooltip,
   TooltipContent,
@@ -24,6 +27,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { CaptionModal } from "@/components/ui/caption-modal";
+import { BookmarkButton } from "@/components/ui/bookmark-button";
 import { Top100CaptionImage } from "@/components/top-100-caption-image";
 
 // functions to load in our pregenrated thumbnails
@@ -59,8 +63,6 @@ type PopularCaption = {
   content: string;
   image_url: string;
   like_count: number;
-  upvote_count: number;
-  downvote_count: number;
   is_common_use: boolean;
   created_at: string;
 };
@@ -76,13 +78,6 @@ interface PopularCaptionsPageClientProps {
   initialCaptions?: PopularCaption[];
   initialUserVotes?: Record<string, 1 | -1 | null>;
   initialIsAuthenticated?: boolean;
-  initialSection?: MyMemesSection;
-  profileSummary?: {
-    name: string;
-    avatarUrl: string;
-    posts: number;
-    likes: number;
-  };
 }
 
 const filterOptions: Array<{ key: PopularCaptionsFilter; label: string }> = [
@@ -93,7 +88,7 @@ const filterOptions: Array<{ key: PopularCaptionsFilter; label: string }> = [
 ];
 
 export default function PopularCaptionsPageClient({
-  initialFilter = "all",
+  initialFilter = "week",
   pastWeekHref,
   pastMonthHref,
   pastYearHref,
@@ -101,8 +96,6 @@ export default function PopularCaptionsPageClient({
   initialCaptions = [],
   initialUserVotes = {},
   initialIsAuthenticated = false,
-  initialSection = "liked",
-  profileSummary,
 }: PopularCaptionsPageClientProps) {
   const [popularCaptions, setPopularCaptions] = useState<PopularCaption[]>(initialCaptions);
   const [userVotes, setUserVotes] = useState<Record<string, 1 | -1 | null>>(initialUserVotes);
@@ -118,7 +111,6 @@ export default function PopularCaptionsPageClient({
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [savedCaptions, setSavedCaptions] = useState<string[]>([]);
   const isFirstLoad = useRef(true);
-  const [section, setSection] = useState<MyMemesSection>(initialSection);
 
   const [filter, setFilter] = useState<PopularCaptionsFilter>(initialFilter);
   const filterHrefs: Partial<Record<PopularCaptionsFilter, string>> = {
@@ -137,7 +129,7 @@ export default function PopularCaptionsPageClient({
     const fetchData = async () => {
       try {
         setIsLoading(true);
-        const captions = await fetchPopularCaptionsAction(100, filter, section);
+        const captions = await fetchPopularCaptionsAction(100, filter);
         const auth = await checkAuthStatusAction();
         setIsAuthenticated(auth.isAuthenticated && !auth.isAnonymous);
         setPopularCaptions(captions);
@@ -148,6 +140,8 @@ export default function PopularCaptionsPageClient({
           const votes = await fetchUserCaptionVotesAction(captionIds);
           console.log("Fetched user votes:", votes); // Debug log
           setUserVotes(votes);
+          const saved = await fetchSavedCaptionsAction();
+          setSavedCaptions(saved.map((caption) => caption.id));
         } else {
           // Clear votes if not authenticated
           setUserVotes({});
@@ -165,7 +159,26 @@ export default function PopularCaptionsPageClient({
     };
 
     fetchData();
-  }, [toast, filter, section]);
+  }, [toast, filter]);
+
+  useEffect(() => {
+    const fetchSavedCaptions = async () => {
+      if (!isAuthenticated) {
+        setSavedCaptions([]);
+        return;
+      }
+
+      try {
+        const saved = await fetchSavedCaptionsAction();
+        setSavedCaptions(saved.map((caption) => caption.id));
+      } catch (error) {
+        console.error("Error fetching saved captions:", error);
+        setSavedCaptions([]);
+      }
+    };
+
+    fetchSavedCaptions();
+  }, [isAuthenticated]);
 
   const handleVote = async (captionId: string, voteValue: 1 | -1) => {
     if (!isAuthenticated) {
@@ -176,8 +189,6 @@ export default function PopularCaptionsPageClient({
     const currentVote = userVotes[captionId] ?? null;
     const originalVote = currentVote;
     const originalCount = popularCaptions.find((c) => c.id === captionId)?.like_count || 0;
-    const originalUpvotes = popularCaptions.find((c) => c.id === captionId)?.upvote_count || 0;
-    const originalDownvotes = popularCaptions.find((c) => c.id === captionId)?.downvote_count || 0;
 
     // Optimistic update: determine new vote value
     let newVoteValue: 1 | -1 | null;
@@ -213,24 +224,14 @@ export default function PopularCaptionsPageClient({
 
     setPopularCaptions((prev) =>
       prev.map((caption) =>
-        caption.id === captionId ? {
-          ...caption,
-          like_count: caption.like_count + countChange,
-          upvote_count:
-            caption.upvote_count - (originalVote === 1 ? 1 : 0) + (newVoteValue === 1 ? 1 : 0),
-          downvote_count:
-            caption.downvote_count - (originalVote === -1 ? 1 : 0) +
-            (newVoteValue === -1 ? 1 : 0),
-        } : caption
+        caption.id === captionId
+          ? { ...caption, like_count: caption.like_count + countChange }
+          : caption
       )
     );
 
     try {
       await toggleCaptionVoteAction(captionId, voteValue);
-      if (section === "liked" && newVoteValue !== 1) {
-        setPopularCaptions((prev) => prev.filter((caption) => caption.id !== captionId));
-        setSelectedIndex(null);
-      }
     } catch (error) {
       console.error("Error updating vote:", error);
       // Revert optimistic update
@@ -241,18 +242,40 @@ export default function PopularCaptionsPageClient({
       setPopularCaptions((prev) =>
         prev.map((caption) =>
           caption.id === captionId
-            ? {
-              ...caption,
-              like_count: originalCount,
-              upvote_count: originalUpvotes,
-              downvote_count: originalDownvotes,
-            }
+            ? { ...caption, like_count: originalCount }
             : caption
         )
       );
       toast({
         title: "Error",
         description: "Failed to update vote",
+      });
+    }
+  };
+
+  const handleSlideSave = async (captionId: string) => {
+    if (!isAuthenticated) {
+      setShowLoginPrompt(true);
+      return;
+    }
+
+    const originalState = savedCaptions;
+    const isSaved = savedCaptions.includes(captionId);
+
+    try {
+      if (isSaved) {
+        setSavedCaptions((prev) => prev.filter((id) => id !== captionId));
+        await deleteSaveAction(captionId);
+      } else {
+        setSavedCaptions((prev) => [...prev, captionId]);
+        await insertSaveAction(captionId);
+      }
+    } catch (error) {
+      console.error("Error saving/unsaving caption:", error);
+      setSavedCaptions(originalState);
+      toast({
+        title: "Error",
+        description: "Failed to update favorite.",
       });
     }
   };
@@ -351,93 +374,33 @@ export default function PopularCaptionsPageClient({
 
   return (
     <div className="container mx-auto px-1 py-1">
-      {profileSummary && (
-        <Link
-          href="/profile"
-          aria-label="Open your profile"
-          className="terminal-panel mb-8 block overflow-hidden p-6 transition-all
-                     hover:border-primary/70 hover:bg-primary/[0.03]
-                     focus-visible:outline-none focus-visible:ring-2
-                     focus-visible:ring-primary sm:p-8"
+      {/* Mobile-only Get Crackd Box */}
+      <div className="block sm:hidden w-full mb-8">
+        <div
+          className="bg-gray-50 dark:bg-neutral-800 rounded-2xl p-8 flex
+                      flex-col items-center justify-center"
         >
-          <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
-            <div
-              className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden
-                         rounded-full border-2 border-primary/50 bg-muted text-3xl font-bold
-                         text-primary shadow-[0_0_28px_rgba(96,201,234,0.12)]"
-            >
-              {profileSummary.avatarUrl ? (
-                <img
-                  src={profileSummary.avatarUrl}
-                  alt={`${profileSummary.name} profile`}
-                  className="h-full w-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                profileSummary.name.slice(0, 1).toUpperCase() || "U"
-              )}
-            </div>
-
-            <div className="flex-1 text-center sm:text-left">
-              <p className="text-xs font-semibold tracking-[0.2em] text-primary">
-                [ USER_PROFILE ]
-              </p>
-              <h1 className="mt-2 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-                {profileSummary.name}
-              </h1>
-              <div className="mt-5 flex justify-center gap-10 sm:justify-start">
-                <div>
-                  <p className="text-2xl font-bold text-foreground">{profileSummary.posts}</p>
-                  <p className="mt-1 text-xs tracking-[0.16em] text-muted-foreground">POSTS</p>
-                </div>
-                <div className="border-l border-primary/25 pl-10">
-                  <p className="text-2xl font-bold text-foreground">{profileSummary.likes}</p>
-                  <p className="mt-1 text-xs tracking-[0.16em] text-muted-foreground">LIKES</p>
-                </div>
-              </div>
-            </div>
+          <div className="relative w-24 h-24 mb-4">
+            <BrandImage variant="mark" alt="Crackd Logo" className="w-full h-full" />
           </div>
-        </Link>
-      )}
-
-      <div
-        className="mx-auto mb-6 grid w-full max-w-2xl grid-cols-2
-                   border border-primary/30 bg-card"
-      >
-        <button
-          type="button"
-          onClick={() => setSection("liked")}
-          className={`px-4 py-4 text-sm font-semibold tracking-[0.12em] transition-colors ${
-            section === "liked"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
-          }`}
-        >
-          LIKES
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection("published")}
-          className={`border-l border-primary/30 px-4 py-4 text-sm font-semibold
-                      tracking-[0.12em] transition-colors ${
-            section === "published"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:bg-primary/10 hover:text-primary"
-          }`}
-        >
-          POSTS
-        </button>
+          <h2
+            className="text-gray-900 dark:text-white text-4xl font-bold
+                        tracking-tight scale-y-150"
+          >
+            GET CRACKD
+          </h2>
+        </div>
       </div>
 
       <div className="flex justify-center mb-8 relative" style={{ height: "44px" }}>
         <div
-          className="relative flex justify-between w-full max-w-[620px] h-[36px] sm:h-[44px]
-                      bg-card mx-auto border border-primary/30 overflow-hidden"
+          className="relative flex justify-between w-full max-w-[470px] h-[36px] sm:h-[44px] 
+                      bg-transparent rounded-3xl mx-auto border border-[#666363] overflow-hidden"
         >
           {/* Primary Slider */}
           <div
             className={`absolute top-0 left-0 h-[36px] sm:h-[44px] w-1/4 rounded-[16px] 
-              bg-primary/20
+              bg-primary dark:bg-primary/40
                        transition-all duration-300 ${
                         filter === "week"
                           ? "rounded-l-3xl rounded-r-none"
@@ -462,8 +425,8 @@ export default function PopularCaptionsPageClient({
                           tracking-[-0.02em] z-10 transition-colors 
                           duration-200 ${
                             isActive
-                              ? "text-primary border border-primary"
-                              : "text-muted-foreground"
+                              ? "text-white dark:text-white border-2 border-primary"
+                              : "text-gray-800 dark:text-[#9A9A9A]"
                           } ${
                             key === "week"
                               ? "rounded-l-3xl rounded-r-none"
@@ -497,7 +460,7 @@ export default function PopularCaptionsPageClient({
           {[1, 2, 3].map((i) => (
             <div
               key={i}
-              className="absolute top-0 bottom-0 w-px bg-primary/20"
+              className="absolute top-0 bottom-0 w-[2px] bg-[#666363]"
               style={{ left: `${i * 25}%` }}
             />
           ))}
@@ -543,21 +506,9 @@ export default function PopularCaptionsPageClient({
           </div>
         </div>
       {visibleCaptions.length === 0 ? (
-        <div className="mx-auto mt-12 max-w-lg text-center">
-          <p className="text-lg font-semibold text-foreground">
-            {section === "liked"
-              ? "You have not liked any memes yet."
-              : "Your archive is ready for its first meme."}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {section === "liked"
-              ? "Upvote a meme in Humor Project and it will appear here."
-              : "Create a post in Humor Project or tap New Post. " +
-                "Only content linked to your account appears here."}
-          </p>
-        </div>
+        <p className="text-center text-gray-400 mt-12 text-lg">No captions found.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-6 pb-8 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
           {visibleCaptions.map((caption, index) => {
             // generate our thumbnail urls
             const info = parseImageUrl(caption.image_url);
@@ -579,25 +530,26 @@ export default function PopularCaptionsPageClient({
             return (
               <div
                 key={caption.id}
-                className="relative cursor-pointer group flex min-w-0"
+                className="relative cursor-pointer group w-full h-full flex"
                 onClick={() => handleImageClick(index)}
               >
                 <div
-                  className="terminal-panel relative overflow-hidden hover:border-primary/70
-                         transition-all duration-300 flex flex-col w-full"
+                  className="relative bg-white dark:bg-[#1a1a1a] rounded-lg overflow-hidden
+                         shadow-md dark:shadow-lg ring-1 ring-gray-200 dark:ring-0
+                         hover:shadow-xl transition-all duration-300 flex flex-col w-full
+                         sm:max-w-[320px] sm:mx-auto"
                 >
                   {/* Top Section - Branding */}
                   <div className="p-3 flex justify-between items-center">
                     {/* Left: Crackd branding */}
                     <div className="flex items-center gap-2">
-                      <span className="text-primary text-xs font-bold tracking-[0.18em]">
-                        [ USER_ARCHIVE ]
-                      </span>
+                      <BrandImage variant="mark" alt="Crackd" className="w-6 h-6" />
+                      <span className="text-primary text-sm font-bold">Crackd</span>
                     </div>
 
                     {/* Right: Upvote/Downvote counter */}
                     <TooltipProvider>
-                      <div className="flex flex-col items-end gap-1">
+                      <div className="flex flex-col items-center gap-0">
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
@@ -605,16 +557,13 @@ export default function PopularCaptionsPageClient({
                                 event.stopPropagation();
                                 handleVote(caption.id, 1);
                               }}
-                              className={`flex cursor-pointer items-center gap-1 transition-colors ${
+                              className={`cursor-pointer transition-colors ${
                                 isUpvoted
                                   ? "text-primary"
                                   : "text-gray-500 dark:text-gray-400 hover:text-primary"
                               }`}
                             >
-                              <ChevronUp className="h-4 w-4" />
-                              <span className="min-w-4 text-right text-xs">
-                                {caption.upvote_count}
-                              </span>
+                              <ChevronUp className="w-4 h-4" />
                             </button>
                           </TooltipTrigger>
                           <TooltipContent
@@ -626,6 +575,9 @@ export default function PopularCaptionsPageClient({
                             <p>Upvote</p>
                           </TooltipContent>
                         </Tooltip>
+                        <span className="text-gray-900 dark:text-white text-sm font-medium">
+                          {caption.like_count}
+                        </span>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <button
@@ -633,16 +585,13 @@ export default function PopularCaptionsPageClient({
                                 event.stopPropagation();
                                 handleVote(caption.id, -1);
                               }}
-                              className={`flex cursor-pointer items-center gap-1 transition-colors ${
+                              className={`cursor-pointer transition-colors ${
                                 isDownvoted
                                   ? "text-primary"
                                   : "text-gray-500 dark:text-gray-400 hover:text-primary"
                               }`}
                             >
-                              <ChevronDown className="h-4 w-4" />
-                              <span className="min-w-4 text-right text-xs">
-                                {caption.downvote_count}
-                              </span>
+                              <ChevronDown className="w-4 h-4" />
                             </button>
                           </TooltipTrigger>
                           <TooltipContent
@@ -661,7 +610,7 @@ export default function PopularCaptionsPageClient({
                   {/* Caption Text - Below header */}
                   <div className="px-3 pb-3">
                     <p
-                      className="text-foreground text-base leading-relaxed
+                      className="text-gray-900 dark:text-white text-base leading-relaxed
                                  font-medium"
                     >
                       {caption.content}
@@ -679,12 +628,22 @@ export default function PopularCaptionsPageClient({
 
                   {/* Bottom Action Bar */}
                   <div
-                    className="p-3 bg-background/70 border-t border-primary/20"
+                    className="p-3 bg-gray-50 dark:bg-[#1a1a1a] border-t border-gray-200
+                               dark:border-white/10"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs tracking-[0.14em] text-muted-foreground">
-                        CAMPUS_LOL // PRIVATE
-                      </span>
+                      <div
+                        className="p-2 text-gray-600 dark:text-white hover:bg-gray-200/70
+                                    dark:hover:bg-white/10 rounded transition-colors flex
+                                    items-center justify-center"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <BookmarkButton
+                          bookmarked={savedCaptions.includes(caption.id)}
+                          onClick={() => handleSlideSave(caption.id)}
+                          size={20}
+                        />
+                      </div>
                       <div
                         className="p-2 hover:bg-gray-200/70 dark:hover:bg-white/10 rounded
                                     transition-colors flex items-center justify-center"
@@ -727,11 +686,23 @@ export default function PopularCaptionsPageClient({
           onClose={handleCloseCarousel}
           onIndexChange={(index) => setSelectedIndex(index)}
           savedCaptionIds={savedCaptions}
-          onSave={() => undefined}
+          onSave={handleSlideSave}
           wrapNavigation
         />
       )}
       
+      {/* New Post button */}
+      <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40">
+        <a
+          href="/new"
+          className="flex items-center justify-center w-48 h-12 rounded-full
+                    bg-primary text-primary-foreground font-bold text-lg shadow-lg
+                    hover:bg-primary/90 transition-colors duration-200
+                    select-none"
+        >
+          New Post
+        </a>
+      </div>
       {/* Login Prompt Modal */}
       <LoginPromptModal
         open={showLoginPrompt}
