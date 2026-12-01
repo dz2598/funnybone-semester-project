@@ -1,0 +1,219 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  deleteCaptionDraftAction,
+  fetchCaptionDraftAction,
+  saveCaptionDraftAction,
+} from '@/app/actions/captions/caption-drafts'
+
+type Props = {
+  captionId: string
+  imageUrl: string
+  originalCaption: string
+}
+
+function wrapCaption(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const lines: string[] = []
+  let line = ''
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word
+    if (line && context.measureText(candidate).width > maxWidth) {
+      lines.push(line)
+      line = word
+    } else {
+      line = candidate
+    }
+  }
+  if (line) lines.push(line)
+  return lines.length ? lines : ['']
+}
+
+async function createDraftImage(imageUrl: string, caption: string) {
+  const response = await fetch(imageUrl)
+  if (!response.ok) throw new Error('Image could not be loaded.')
+  const bitmap = await createImageBitmap(await response.blob())
+  const canvas = document.createElement('canvas')
+  const context = canvas.getContext('2d')
+  if (!context) throw new Error('Image editor is unavailable.')
+
+  const width = Math.max(bitmap.width, 720)
+  const imageHeight = Math.round(bitmap.height * (width / bitmap.width))
+  const fontSize = Math.max(28, Math.round(width * 0.045))
+  const padding = Math.round(width * 0.06)
+  context.font = `700 ${fontSize}px Arial, Helvetica, sans-serif`
+  const lines = wrapCaption(context, caption, width - padding * 2)
+  const lineHeight = Math.round(fontSize * 1.28)
+  const captionHeight = Math.max(Math.round(width * 0.16), lines.length * lineHeight + 72)
+
+  canvas.width = width
+  canvas.height = imageHeight + captionHeight
+  context.fillStyle = '#050505'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(bitmap, 0, 0, width, imageHeight)
+  context.fillStyle = '#fff'
+  context.font = `700 ${fontSize}px Arial, Helvetica, sans-serif`
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  const firstY = imageHeight + (captionHeight - lines.length * lineHeight) / 2 + lineHeight / 2
+  lines.forEach((text, index) => context.fillText(text, width / 2, firstY + index * lineHeight))
+  bitmap.close()
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Image could not be created.'))), 'image/png')
+  })
+}
+
+export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }: Props) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(originalCaption)
+  const [savedDraft, setSavedDraft] = useState(originalCaption)
+  const [hasSavedDraft, setHasSavedDraft] = useState(false)
+  const [working, setWorking] = useState(false)
+  const [status, setStatus] = useState('')
+  const isDirty = draft.trim() !== savedDraft.trim()
+
+  useEffect(() => {
+    if (!open || !isDirty) return
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [open, isDirty])
+
+  const requestClose = () => {
+    if (isDirty && !window.confirm('Discard your unsaved caption changes?')) return
+    setOpen(false)
+  }
+
+  const openEditor = async () => {
+    setDraft(originalCaption)
+    setSavedDraft(originalCaption)
+    setHasSavedDraft(false)
+    setStatus('')
+    setOpen(true)
+    try {
+      const existing = await fetchCaptionDraftAction(captionId)
+      if (existing) {
+        setDraft(existing)
+        setSavedDraft(existing)
+        setHasSavedDraft(true)
+      }
+    } catch {
+      setStatus('Sign in to save this draft. Copy and download still work.')
+    }
+  }
+
+  const saveDraft = async (showStatus = true) => {
+    try {
+      const saved = await saveCaptionDraftAction(captionId, draft)
+      setDraft(saved.content)
+      setSavedDraft(saved.content)
+      setHasSavedDraft(true)
+      if (showStatus) setStatus('Private draft saved.')
+      return true
+    } catch (error) {
+      if (showStatus) setStatus(error instanceof Error ? error.message : 'Draft could not be saved.')
+      return false
+    }
+  }
+
+  const deleteDraft = async () => {
+    if (!window.confirm('Delete this private draft? The original caption will not change.')) return
+    setWorking(true)
+    try {
+      await deleteCaptionDraftAction(captionId)
+      setDraft(originalCaption)
+      setSavedDraft(originalCaption)
+      setHasSavedDraft(false)
+      setStatus('Private draft deleted. Original caption unchanged.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Draft could not be deleted.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const copyText = async () => {
+    await navigator.clipboard.writeText(draft.trim())
+    const saved = await saveDraft(false)
+    setStatus(saved ? 'Caption copied and draft saved.' : 'Caption copied.')
+  }
+
+  const makeImage = async (mode: 'copy' | 'download') => {
+    setWorking(true)
+    try {
+      const blob = await createDraftImage(imageUrl, draft)
+      if (mode === 'copy') {
+        if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+          throw new Error('Image copy is not supported by this browser.')
+        }
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      } else {
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `crackd-${captionId}-draft.png`
+        link.click()
+        URL.revokeObjectURL(url)
+      }
+      const saved = await saveDraft(false)
+      setStatus(`${mode === 'copy' ? 'Image copied' : 'PNG downloaded'}${saved ? ' and draft saved' : ''}.`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Image could not be created.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={openEditor} className="mt-5 rounded-lg border border-primary/40 px-5 py-2.5 text-sm font-semibold hover:bg-primary/10">
+        Edit temporary caption
+      </button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-[80] overflow-y-auto bg-black/85 p-4 backdrop-blur-sm" onMouseDown={requestClose}>
+          <section role="dialog" aria-modal="true" aria-labelledby={`draft-title-${captionId}`} className="mx-auto my-4 w-full max-w-6xl border border-primary/40 bg-background shadow-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <header className="flex items-start justify-between border-b border-primary/25 p-5">
+              <div>
+                <p className="text-xs tracking-[0.2em] text-primary">PRIVATE DRAFT</p>
+                <h2 id={`draft-title-${captionId}`} className="mt-2 text-2xl font-semibold">Temporary caption editor</h2>
+              </div>
+              <button type="button" onClick={requestClose} className="text-muted-foreground hover:text-foreground">Close ×</button>
+            </header>
+            <div className="grid gap-6 p-5 md:grid-cols-[1.2fr_0.8fr]">
+              <figure className="overflow-hidden border border-primary/25 bg-black">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={imageUrl} alt="Draft preview" className="max-h-[58vh] w-full object-contain" />
+                <figcaption className="border-t border-white/20 p-5 text-center text-lg font-bold text-white">{draft || 'Your caption will appear here.'}</figcaption>
+              </figure>
+              <div className="flex flex-col gap-4">
+                <div className="border border-primary/20 bg-primary/5 p-4">
+                  <p className="text-xs tracking-[0.16em] text-muted-foreground">ORIGINAL CAPTION</p>
+                  <p className="mt-2 text-sm leading-relaxed">{originalCaption}</p>
+                </div>
+                <label htmlFor={`draft-${captionId}`} className="text-xs tracking-[0.16em] text-primary">MY DRAFT</label>
+                <textarea id={`draft-${captionId}`} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={500} rows={7} className="min-h-40 resize-y border border-primary/30 bg-background p-4 outline-none focus:border-primary" />
+                <p className="text-sm text-muted-foreground">Saved privately with this original meme. The published caption will not change.</p>
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className={isDirty ? 'text-amber-500' : 'text-emerald-500'}>{isDirty ? 'UNSAVED CHANGES' : hasSavedDraft ? 'DRAFT SAVED' : 'NO SAVED DRAFT'}</span>
+                  <button type="button" onClick={() => setDraft(originalCaption)} disabled={working || draft === originalCaption} className="text-primary hover:underline disabled:opacity-40">RESET TO ORIGINAL</button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button type="button" onClick={() => saveDraft()} disabled={working || !draft.trim() || (hasSavedDraft && !isDirty)} className="rounded-lg bg-primary px-4 py-3 font-semibold text-primary-foreground disabled:opacity-50">{isDirty ? 'SAVE CHANGES' : hasSavedDraft ? 'SAVED' : 'SAVE DRAFT'}</button>
+                  <button type="button" onClick={copyText} disabled={!draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY TEXT</button>
+                  <button type="button" onClick={() => makeImage('copy')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">COPY IMAGE</button>
+                  <button type="button" onClick={() => makeImage('download')} disabled={working || !draft.trim()} className="rounded-lg border border-primary/35 px-4 py-3 font-semibold hover:bg-primary/10">DOWNLOAD PNG</button>
+                  {hasSavedDraft && <button type="button" onClick={deleteDraft} disabled={working} className="rounded-lg border border-red-500/40 px-4 py-3 font-semibold text-red-500 hover:bg-red-500/10 sm:col-span-2">DELETE DRAFT</button>}
+                </div>
+                {status && <p className="text-sm text-primary">{status}</p>}
+              </div>
+            </div>
+          </section>
+        </div>,
+        document.body
+      )}
+    </>
+  )
+}

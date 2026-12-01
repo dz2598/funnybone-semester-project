@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import { CaptionViewV2 } from '@/components/ui/caption-view-v2'
 import { buildCaptionShareUrl } from '@/utils/site-url'
+import { TemporaryCaptionEditor } from '@/components/temporary-caption-editor'
 
 export type CaptionModalItem = {
   id: string
@@ -91,6 +92,11 @@ export function CaptionModal({
                 hasNext={hasNext}
                 currentIndex={safeIndex}
                 totalCount={items.length}
+              />
+              <TemporaryCaptionEditor
+                captionId={current.id}
+                imageUrl={current.imageUrl}
+                originalCaption={current.content}
               />
               {actions}
             </>
