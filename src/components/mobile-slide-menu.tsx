@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { X, Menu, Sparkles, TrendingUp, Heart, Image as ImageIcon, FilePenLine } from "lucide-react";
+import { X, Menu, Sparkles, TrendingUp, Heart, Image as ImageIcon, FilePenLine, Shield } from "lucide-react";
 import { UserHeaderMenu } from "./user-header-menu";
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
+import { checkModeratorStatusAction } from "@/app/actions/captions/caption-reports";
 
 interface MobileSlideMenuProps {
   email: string;
@@ -21,10 +22,15 @@ export default function MobileSlideMenu({
 }: MobileSlideMenuProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isModerator, setIsModerator] = useState(false);
   const isTop100Route = pathname === "/" || pathname?.startsWith("/top-100");
 
   const closeMenu = () => setMenuOpen(false);
   const toggleMenu = () => setMenuOpen(!menuOpen);
+
+  useEffect(() => {
+    checkModeratorStatusAction().then(setIsModerator).catch(() => setIsModerator(false));
+  }, []);
 
   useEffect(() => {
     if (menuOpen) {
@@ -77,6 +83,7 @@ export default function MobileSlideMenu({
       href: "/my-images",
       icon: ImageIcon,
     },
+    ...(isModerator ? [{ label: "Moderation", href: "/moderation", icon: Shield }] : []),
   ];
 
   return (

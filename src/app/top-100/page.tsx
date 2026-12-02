@@ -614,6 +614,11 @@ export default function PopularCaptionsPage() {
           onIndexChange={(index) => setSelectedIndex(index)}
           savedCaptionIds={savedCaptions}
           onSave={handleSlideSave}
+          onReported={(captionId) => {
+            setPopularCaptions((items) => items.filter((item) => item.id !== captionId));
+            setSelectedIndex(null);
+            toast({ title: "Report submitted", description: "This meme is now hidden from your feed." });
+          }}
           wrapNavigation
         />
       )}

@@ -3,9 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { useEffect, useState } from "react";
+import { checkModeratorStatusAction } from "@/app/actions/captions/caption-reports";
 
 export default function NavigationMenu() {
   const pathname = usePathname();
+  const [isModerator, setIsModerator] = useState(false);
+
+  useEffect(() => {
+    checkModeratorStatusAction().then(setIsModerator).catch(() => setIsModerator(false));
+  }, []);
 
   // Content browsing items (public discovery + personal collection)
   const navItems = [
@@ -13,6 +20,7 @@ export default function NavigationMenu() {
     { label: "Favorites", href: "/favorites" },
     { label: "Drafts", href: "/drafts" },
     { label: "Images", href: "/my-images" },
+    ...(isModerator ? [{ label: "Moderation", href: "/moderation" }] : []),
   ];
 
   return (

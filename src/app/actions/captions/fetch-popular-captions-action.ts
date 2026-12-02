@@ -6,6 +6,15 @@ type Period = 'all' | 'year' | 'past30' | 'week'
 
 export const fetchPopularCaptionsAction = async (limit = 100, period: Period = 'all') => {
   const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  let hiddenCaptionIds: string[] = []
+  if (user && !user.is_anonymous) {
+    const { data: reports } = await supabase
+      .from('caption_reports')
+      .select('caption_id')
+      .eq('user_id', user.id)
+    hiddenCaptionIds = (reports || []).map((item: any) => item.caption_id as string)
+  }
 
   // Build date filter based on period
   let query = supabase
@@ -71,7 +80,7 @@ export const fetchPopularCaptionsAction = async (limit = 100, period: Period = '
   }
 
   // Map captions with like_count from database
-  const captionsWithVotes = (captions as PopularCaptionRow[]).map((caption) => ({
+  const captionsWithVotes = (captions as PopularCaptionRow[]).filter((caption) => !hiddenCaptionIds.includes(caption.id)).map((caption) => ({
     id: caption.id,
     content: caption.content ?? '',
     image_id: caption.image_id ?? '',
