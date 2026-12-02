@@ -73,13 +73,15 @@ export async function checkModeratorStatusAction() {
 }
 
 export async function fetchCaptionReportsAction() {
+  const isModerator = await checkModeratorStatusAction()
+  if (!isModerator) return { accessDenied: true, reports: [] }
   const { supabase } = await requireModerator()
   const { data, error } = await supabase
     .from('caption_reports')
     .select('id, caption_id, reason, details, status, created_at, captions(content, images(url))')
     .order('created_at', { ascending: false })
   if (error) throw new Error(`Reports could not be loaded: ${error.message}`)
-  return (data || []).map((item: any) => {
+  const reports = (data || []).map((item: any) => {
     const caption = Array.isArray(item.captions) ? item.captions[0] : item.captions
     const image = Array.isArray(caption?.images) ? caption.images[0] : caption?.images
     return {
@@ -93,6 +95,7 @@ export async function fetchCaptionReportsAction() {
       imageUrl: image?.url || '/placeholder.svg',
     }
   })
+  return { accessDenied: false, reports }
 }
 
 export async function reviewCaptionReportAction(reportId: number, status: string) {

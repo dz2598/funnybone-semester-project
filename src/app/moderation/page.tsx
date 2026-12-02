@@ -24,10 +24,14 @@ export default function ModerationPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [workingId, setWorkingId] = useState<number | null>(null)
+  const [accessDenied, setAccessDenied] = useState(false)
 
   useEffect(() => {
     fetchCaptionReportsAction()
-      .then((items) => setReports(items as Report[]))
+      .then((result) => {
+        setAccessDenied(result.accessDenied)
+        setReports(result.reports as Report[])
+      })
       .catch((reason) =>
         setError(reason instanceof Error ? reason.message : 'Reports could not be loaded.')
       )
@@ -75,8 +79,17 @@ export default function ModerationPage() {
         </select>
       </div>
       {loading && <p className="py-16 text-center text-muted-foreground">Loading reports…</p>}
+      {!loading && accessDenied && (
+        <div className="border p-10 text-center">
+          <h2 className="text-2xl font-bold">Moderator access required</h2>
+          <p className="mt-3 text-muted-foreground">
+            Your account can submit reports, but it has not been granted permission to review other
+            users&apos; reports.
+          </p>
+        </div>
+      )}
       {error && <div className="mb-6 border border-red-500/40 p-5 text-red-500">{error}</div>}
-      {!loading && !error && visible.length === 0 && (
+      {!loading && !error && !accessDenied && visible.length === 0 && (
         <div className="border p-12 text-center text-muted-foreground">
           No {filter === 'all' ? '' : filter} reports.
         </div>
