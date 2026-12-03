@@ -87,7 +87,7 @@ export default function PopularCaptionsPage() {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        const captions = await fetchPopularCaptionsAction(100, filter);
+        const captions = await fetchPopularCaptionsAction(500, filter);
         const auth = await checkAuthStatusAction();
         setIsAuthenticated(auth.isAuthenticated && !auth.isAnonymous);
         setPopularCaptions(captions);

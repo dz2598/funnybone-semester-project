@@ -16,7 +16,7 @@ export default function NavigationMenu() {
 
   // Content browsing items (public discovery + personal collection)
   const navItems = [
-    { label: "Top 100", href: "/" },
+    { label: "Community", href: "/" },
     { label: "Favorites", href: "/favorites" },
     { label: "Drafts", href: "/drafts" },
     { label: "Images", href: "/my-images" },

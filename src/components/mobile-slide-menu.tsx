@@ -61,7 +61,7 @@ export default function MobileSlideMenu({
       icon: Sparkles,
     },
     {
-      label: "Top 100",
+      label: "Community",
       href: "/",
       icon: TrendingUp,
     },

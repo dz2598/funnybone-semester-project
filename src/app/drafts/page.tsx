@@ -179,7 +179,7 @@ export default function DraftsPage() {
         {filtered.map((draft) => (
           <Link
             key={draft.draftId}
-            href={`/top-100/all-time?caption=${draft.captionId}`}
+            href={`/caption/${draft.captionId}?edit=1&draft=${draft.draftId}`}
             className="group grid overflow-hidden border bg-card sm:grid-cols-[180px_1fr]"
           >
             <div className="relative min-h-48 bg-black">

@@ -30,7 +30,7 @@ export default async function PopularCaptionsPage({
   allTimeHref,
 }: PopularCaptionsPageProps) {
   const captions = (await fetchPopularCaptionsAction(
-    100,
+    500,
     initialFilter
   )) as PopularCaption[];
   const auth = await checkAuthStatusAction();

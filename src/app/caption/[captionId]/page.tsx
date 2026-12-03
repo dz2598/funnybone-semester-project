@@ -9,14 +9,17 @@ import {
 } from '@/app/actions/captions'
 import { CaptionViewV2 } from '@/components/ui/caption-view-v2'
 import { useToast } from '@/hooks/use-toast'
+import { TemporaryCaptionEditor } from '@/components/temporary-caption-editor'
+import { ReportCaptionButton } from '@/components/report-caption-button'
 
 const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://www.crackd.ai'
 
 interface CaptionPageProps {
   params: Promise<{ captionId: string }>
+  searchParams: Promise<{ edit?: string; draft?: string }>
 }
 
-export default function CaptionPage({ params }: CaptionPageProps) {
+export default function CaptionPage({ params, searchParams }: CaptionPageProps) {
   const [captionId, setCaptionId] = useState<string | null>(null)
   const [captionData, setCaptionData] = useState<{
     id: string
@@ -28,6 +31,8 @@ export default function CaptionPage({ params }: CaptionPageProps) {
   } | null>(null)
 
   const [savedCaptions, setSavedCaptions] = useState<string[]>([])
+  const [openEditor, setOpenEditor] = useState(false)
+  const [draftId, setDraftId] = useState<number | null>(null)
 
   const { toast } = useToast()
 
@@ -42,6 +47,14 @@ export default function CaptionPage({ params }: CaptionPageProps) {
     }
     resolveParams()
   }, [params])
+
+  useEffect(() => {
+    searchParams.then((query) => {
+      setOpenEditor(query.edit === '1')
+      const parsed = Number(query.draft)
+      setDraftId(Number.isFinite(parsed) && parsed > 0 ? parsed : null)
+    })
+  }, [searchParams])
 
   useEffect(() => {
     async function fetchData() {
@@ -104,20 +117,33 @@ export default function CaptionPage({ params }: CaptionPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex items-start justify-center px-4 pb-8 pt-2">
-      <CaptionViewV2
-        id={captionData.id}
-        imageUrl={captionData.image_url}
-        content={captionData.content}
-        saved={savedCaptions.includes(captionData.id)}
-        onSave={handleSaveClick}
-        shareUrl={`${baseUrl}/caption/${captionData.id}`}
-        isPublic={captionData.is_public}
-        isOwner={captionData.is_owner}
-        tone="auto"
-        imageClassName="h-[50vh] w-auto max-w-full object-contain"
-        containerClassName="w-full flex items-center justify-center mb-8 mt-0"
-      />
+    <div className="min-h-screen bg-background px-4 pb-8 pt-2 text-foreground">
+      <div className="mx-auto flex max-w-3xl flex-col items-center">
+        <CaptionViewV2
+          id={captionData.id}
+          imageUrl={captionData.image_url}
+          content={captionData.content}
+          saved={savedCaptions.includes(captionData.id)}
+          onSave={handleSaveClick}
+          shareUrl={`${baseUrl}/caption/${captionData.id}`}
+          isPublic={captionData.is_public}
+          isOwner={captionData.is_owner}
+          tone="auto"
+          imageClassName="h-[50vh] w-auto max-w-full object-contain"
+          containerClassName="w-full flex items-center justify-center mb-8 mt-0"
+        />
+        <TemporaryCaptionEditor
+          captionId={captionData.id}
+          imageUrl={captionData.image_url}
+          originalCaption={captionData.content}
+          initialOpen={openEditor}
+          initialDraftId={draftId}
+        />
+        <ReportCaptionButton
+          captionId={captionData.id}
+          onReported={() => window.location.assign('/')}
+        />
+      </div>
     </div>
   )
 }

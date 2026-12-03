@@ -17,6 +17,9 @@ type Props = {
   captionId: string
   imageUrl: string
   originalCaption: string
+  triggerClassName?: string
+  initialOpen?: boolean
+  initialDraftId?: number | null
 }
 
 function wrapCaption(context: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -100,7 +103,14 @@ async function createDraftImage(imageUrl: string, caption: string, placement: Ca
   })
 }
 
-export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }: Props) {
+export function TemporaryCaptionEditor({
+  captionId,
+  imageUrl,
+  originalCaption,
+  triggerClassName,
+  initialOpen = false,
+  initialDraftId = null,
+}: Props) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(originalCaption)
   const [savedDraft, setSavedDraft] = useState(originalCaption)
@@ -165,7 +175,7 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       }
       const existing = await fetchCaptionDraftAction(captionId)
       if (existing.length) {
-        const current = existing[0]
+        const current = existing.find((version) => version.id === initialDraftId) ?? existing[0]
         setVersions(existing)
         setActiveDraftId(current.id)
         setActiveDraftName(current.name)
@@ -182,6 +192,12 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       setStatus('Draft could not be loaded. Copy and download still work.')
     }
   }
+
+  useEffect(() => {
+    if (initialOpen) void openEditor()
+    // Open when the caption page finishes resolving its Drafts workspace query.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOpen])
 
   const saveDraft = async (showStatus = true, options?: { asNew?: boolean; name?: string }) => {
     if (!isAuthenticated) {
@@ -443,9 +459,12 @@ export function TemporaryCaptionEditor({ captionId, imageUrl, originalCaption }:
       <button
         type="button"
         onClick={openEditor}
-        className="mt-5 rounded-lg border border-primary/40 px-5 py-2.5 text-sm font-semibold hover:bg-primary/10"
+        className={
+          triggerClassName ||
+          'mt-5 rounded-lg border border-primary/40 px-5 py-2.5 text-sm font-semibold hover:bg-primary/10'
+        }
       >
-        Edit temporary caption
+        Edit / Temp
       </button>
       {open &&
         createPortal(

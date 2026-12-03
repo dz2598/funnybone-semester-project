@@ -29,6 +29,7 @@ import {
 import { CaptionModal } from "@/components/ui/caption-modal";
 import { BookmarkButton } from "@/components/ui/bookmark-button";
 import { Top100CaptionImage } from "@/components/top-100-caption-image";
+import { TemporaryCaptionEditor } from "@/components/temporary-caption-editor";
 
 // functions to load in our pregenrated thumbnails
 const THUMBNAIL_SIZES = [320, 480, 640, 750, 828, 1080, 1200, 1920, 2048, 3840] as const;
@@ -142,7 +143,7 @@ export default function PopularCaptionsPageClient({
     const fetchData = async () => {
       try {
         setIsLoading(true);
-        const captions = await fetchPopularCaptionsAction(100, filter);
+        const captions = await fetchPopularCaptionsAction(500, filter);
         const auth = await checkAuthStatusAction();
         setIsAuthenticated(auth.isAuthenticated && !auth.isAnonymous);
         setPopularCaptions(captions);
@@ -644,7 +645,7 @@ export default function PopularCaptionsPageClient({
                     className="p-3 bg-gray-50 dark:bg-[#1a1a1a] border-t border-gray-200
                                dark:border-white/10"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div
                         className="p-2 text-gray-600 dark:text-white hover:bg-gray-200/70
                                     dark:hover:bg-white/10 rounded transition-colors flex
@@ -665,6 +666,14 @@ export default function PopularCaptionsPageClient({
                         <ShareModal
                           shareUrl={shareUrl}
                           buttonClassName="text-gray-600 dark:text-white"
+                        />
+                      </div>
+                      <div onClick={(event) => event.stopPropagation()}>
+                        <TemporaryCaptionEditor
+                          captionId={caption.id}
+                          imageUrl={caption.image_url}
+                          originalCaption={caption.content}
+                          triggerClassName="m-0 rounded-md border border-primary/40 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/10"
                         />
                       </div>
                     </div>
