@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchPopularCaptionsAction } from "@/app/actions/captions/fetch-popular-captions-action";
 import {
   toggleCaptionVoteAction,
@@ -17,7 +17,7 @@ import { useRouter } from "next/navigation";
 import { LoginPromptModal } from "@/components/ui/login-prompt-modal";
 import { checkAuthStatusAction } from "@/app/actions/auth/check-auth-status";
 import Link from "next/link";
-import { ChevronUp, ChevronDown } from "lucide-react";
+import { ChevronUp, ChevronDown, Search, X } from "lucide-react";
 import { buildCaptionShareUrl } from "@/utils/site-url";
 import { BrandImage } from "@/components/brand-image";
 import {
@@ -69,6 +69,8 @@ type PopularCaption = {
 };
 
 type PopularCaptionsFilter = "all" | "year" | "past30" | "week";
+type CommunityTopic = "all" | "academics" | "campus" | "relationships" | "career";
+type CommunitySort = "newest" | "top";
 
 interface PopularCaptionsPageClientProps {
   initialFilter?: PopularCaptionsFilter;
@@ -87,6 +89,28 @@ const filterOptions: Array<{ key: PopularCaptionsFilter; label: string }> = [
   { key: "year", label: "Past Year" },
   { key: "all", label: "All Time" },
 ];
+
+const topicOptions: Array<{ key: CommunityTopic; label: string }> = [
+  { key: "all", label: "All topics" },
+  { key: "academics", label: "Classes & finals" },
+  { key: "campus", label: "Campus life" },
+  { key: "relationships", label: "Friends & dating" },
+  { key: "career", label: "Work & career" },
+];
+
+const topicPatterns: Record<Exclude<CommunityTopic, "all">, RegExp> = {
+  academics:
+    /\b(class|classes|final|finals|exam|exams|midterm|midterms|professor|teacher|homework|assignment|study|studying|grade|grades|lecture|library|paper|essay|presentation|group project|deadline)\b/i,
+  campus:
+    /\b(campus|college|university|dorm|dorms|roommate|roommates|roomie|roomies|dining hall|cafeteria|club|student|students|columbia|barnard|butler|furnald|carman|john jay)\b/i,
+  relationships:
+    /\b(friend|friends|bestie|boyfriend|girlfriend|dating|date|crush|relationship|roommate|roommates|texting|ghosted|ghosting|situationship|party)\b/i,
+  career:
+    /\b(work|job|jobs|career|intern|internship|interview|resume|linkedin|boss|coworker|office|application|recruiter)\b/i,
+};
+
+const matchesTopic = (content: string, topic: CommunityTopic) =>
+  topic === "all" || topicPatterns[topic].test(content);
 
 export default function PopularCaptionsPageClient({
   initialFilter = "week",
@@ -111,6 +135,9 @@ export default function PopularCaptionsPageClient({
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(initialIsAuthenticated);
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [savedCaptions, setSavedCaptions] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [topic, setTopic] = useState<CommunityTopic>("all");
+  const [sort, setSort] = useState<CommunitySort>("newest");
   const isFirstLoad = useRef(true);
   const didRestoreCaption = useRef(false);
 
@@ -302,37 +329,6 @@ export default function PopularCaptionsPageClient({
     setSelectedIndex(null);
   };
 
-  useEffect(() => {
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && selectedIndex !== null) {
-        handleCloseCarousel();
-      }
-    };
-
-    const handleArrowKeys = (event: KeyboardEvent) => {
-      if (selectedIndex === null || popularCaptions.length === 0) return;
-
-      if (event.key === "ArrowLeft") {
-        setSelectedIndex((prev) => {
-          if (prev === null) return null;
-          return prev === 0 ? popularCaptions.length - 1 : prev - 1;
-        });
-      } else if (event.key === "ArrowRight") {
-        setSelectedIndex((prev) => {
-          if (prev === null) return null;
-          return prev === popularCaptions.length - 1 ? 0 : prev + 1;
-        });
-      }
-    };
-
-    document.addEventListener("keydown", handleEscape);
-    document.addEventListener("keydown", handleArrowKeys);
-    return () => {
-      document.removeEventListener("keydown", handleEscape);
-      document.removeEventListener("keydown", handleArrowKeys);
-    };
-  }, [selectedIndex, popularCaptions.length]);
-
   const loadMore = () => {
     setVisibleCount((prev) => prev + itemsPerPage);
   };
@@ -343,8 +339,62 @@ export default function PopularCaptionsPageClient({
     setVisibleCount(newValue);
   };
 
-  const visibleCaptions = popularCaptions.slice(0, visibleCount);
-  const hasMore = visibleCount < popularCaptions.length;
+  const filteredCaptions = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+    const matchingCaptions = popularCaptions.filter((caption) => {
+      const matchesSearch =
+        normalizedQuery.length === 0 ||
+        caption.content.toLocaleLowerCase().includes(normalizedQuery);
+      return matchesSearch && matchesTopic(caption.content, topic);
+    });
+
+    return [...matchingCaptions].sort((first, second) => {
+      if (sort === "top") {
+        const scoreDifference = second.like_count - first.like_count;
+        if (scoreDifference !== 0) return scoreDifference;
+      }
+      return new Date(second.created_at).getTime() - new Date(first.created_at).getTime();
+    });
+  }, [popularCaptions, searchQuery, sort, topic]);
+
+  useEffect(() => {
+    setVisibleCount(itemsPerPage);
+    setSelectedIndex(null);
+  }, [itemsPerPage, searchQuery, sort, topic]);
+
+  const visibleCaptions = filteredCaptions.slice(0, visibleCount);
+  const hasMore = visibleCount < filteredCaptions.length;
+
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && selectedIndex !== null) {
+        handleCloseCarousel();
+      }
+    };
+
+    const handleArrowKeys = (event: KeyboardEvent) => {
+      if (selectedIndex === null || filteredCaptions.length === 0) return;
+
+      if (event.key === "ArrowLeft") {
+        setSelectedIndex((prev) => {
+          if (prev === null) return null;
+          return prev === 0 ? filteredCaptions.length - 1 : prev - 1;
+        });
+      } else if (event.key === "ArrowRight") {
+        setSelectedIndex((prev) => {
+          if (prev === null) return null;
+          return prev === filteredCaptions.length - 1 ? 0 : prev + 1;
+        });
+      }
+    };
+
+    document.addEventListener("keydown", handleEscape);
+    document.addEventListener("keydown", handleArrowKeys);
+    return () => {
+      document.removeEventListener("keydown", handleEscape);
+      document.removeEventListener("keydown", handleArrowKeys);
+    };
+  }, [filteredCaptions.length, selectedIndex]);
 
   if (isLoading) {
     return (
@@ -480,6 +530,82 @@ export default function PopularCaptionsPageClient({
           ))}
         </div>
       </div>
+      <section className="mx-auto mb-8 w-full max-w-5xl px-4" aria-label="Find community memes">
+        <div className="rounded-2xl border border-border bg-card/70 p-4 shadow-sm">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">Search meme captions</span>
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search community memes"
+                className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </label>
+
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>Topic</span>
+              <select
+                value={topic}
+                onChange={(event) => setTopic(event.target.value as CommunityTopic)}
+                className="h-11 rounded-xl border border-border bg-background px-3 text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+              >
+                {topicOptions.map((option) => (
+                  <option key={option.key} value={option.key}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>Sort</span>
+              <select
+                value={sort}
+                onChange={(event) => setSort(event.target.value as CommunitySort)}
+                className="h-11 rounded-xl border border-border bg-background px-3 text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="newest">Newest</option>
+                <option value="top">Top rated</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            <p>
+              Showing {Math.min(visibleCount, filteredCaptions.length)} of {filteredCaptions.length} memes
+            </p>
+            {(searchQuery || topic !== "all" || sort !== "newest") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setTopic("all");
+                  setSort("newest");
+                }}
+                className="font-medium text-primary hover:underline"
+              >
+                Reset discovery filters
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
       <div className="flex-1 w-full flex flex-col gap-8 p-4 relative">
         <div className="flex justify-end items-center w-full max-w-7xl mx-auto px-4">
             <div className="flex items-center gap-4">
@@ -697,9 +823,9 @@ export default function PopularCaptionsPageClient({
             )}
 
       {/* Modal */}
-      {selectedIndex !== null && popularCaptions.length > 0 && (
+      {selectedIndex !== null && filteredCaptions.length > 0 && (
         <CaptionModal
-          items={popularCaptions.map((caption) => ({
+          items={filteredCaptions.map((caption) => ({
             id: caption.id,
             content: caption.content,
             imageUrl: caption.image_url,
