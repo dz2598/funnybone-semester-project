@@ -25,10 +25,18 @@ export async function fetchCaptionCommentsAction(captionId: string): Promise<Cap
   } = await supabase.auth.getUser()
   const { data, error } = await (supabase as any)
     .from('caption_comments')
-    .select('id, caption_id, user_id, parent_id, content, created_at, profiles!caption_comments_user_id_fkey(first_name, last_name)')
+    .select('id, caption_id, user_id, parent_id, content, created_at')
     .eq('caption_id', captionId)
     .order('created_at', { ascending: true })
   if (error) throw new Error(`Comments could not be loaded: ${error.message}`)
+
+  const userIds = [...new Set((data || []).map((comment: any) => comment.user_id))]
+  const { data: profiles, error: profileError } = userIds.length
+    ? await (supabase as any).from('profiles').select('id, first_name, last_name').in('id', userIds)
+    : { data: [], error: null }
+  if (profileError) throw new Error(`Comment authors could not be loaded: ${profileError.message}`)
+  const profileById = new Map((profiles || []).map((profile: any) => [profile.id, profile]))
+
   return (data || []).map((comment: any) => ({
     id: comment.id,
     captionId: comment.caption_id,
@@ -36,7 +44,7 @@ export async function fetchCaptionCommentsAction(captionId: string): Promise<Cap
     parentId: comment.parent_id,
     content: comment.content,
     createdAt: comment.created_at,
-    authorName: displayName(Array.isArray(comment.profiles) ? comment.profiles[0] : comment.profiles),
+    authorName: displayName(profileById.get(comment.user_id) || null),
     isOwner: user?.id === comment.user_id,
   }))
 }
