@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/select";
 import { Eye, EyeOff } from "lucide-react";
 import { fetchUserProviderTypeAction } from "../actions/profile/fetch-user-provider-type";
+import { CreatorInsightsPanel } from "@/components/creator-insights";
 
 interface UserProfile {
   id: string;
@@ -232,6 +233,7 @@ export default function ProfilePage() {
         <h1 className="text-2xl font-semibold mb-6">
           {editing ? "Edit Profile" : "Your Profile"}
         </h1>
+        <CreatorInsightsPanel />
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="flex flex-col sm:flex-row gap-6">
             <div className="space-y-2 flex-1">
