@@ -5,6 +5,7 @@ import { CaptionViewV2 } from '@/components/ui/caption-view-v2'
 import { buildCaptionShareUrl } from '@/utils/site-url'
 import { TemporaryCaptionEditor } from '@/components/temporary-caption-editor'
 import { ReportCaptionButton } from '@/components/report-caption-button'
+import { CaptionComments } from '@/components/caption-comments'
 
 export type CaptionModalItem = {
   id: string
@@ -25,6 +26,7 @@ type CaptionModalProps = {
   emptyState?: ReactNode
   wrapNavigation?: boolean
   onReported?: (captionId: string) => void
+  onCommentCountChange?: (captionId: string, count: number) => void
 }
 
 export function CaptionModal({
@@ -38,6 +40,7 @@ export function CaptionModal({
   emptyState,
   wrapNavigation = false,
   onReported,
+  onCommentCountChange,
 }: CaptionModalProps) {
   const safeIndex = Math.max(0, Math.min(currentIndex, items.length - 1))
   const current = items[safeIndex]
@@ -105,6 +108,12 @@ export function CaptionModal({
                 captionId={current.id}
                 onReported={() => onReported?.(current.id)}
               />
+              {(current.isPublic ?? false) && (
+                <CaptionComments
+                  captionId={current.id}
+                  onCountChange={(count) => onCommentCountChange?.(current.id, count)}
+                />
+              )}
               {actions}
             </>
           ) : (

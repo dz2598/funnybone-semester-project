@@ -17,7 +17,7 @@ import { useRouter } from "next/navigation";
 import { LoginPromptModal } from "@/components/ui/login-prompt-modal";
 import { checkAuthStatusAction } from "@/app/actions/auth/check-auth-status";
 import Link from "next/link";
-import { ChevronUp, ChevronDown, Search, X } from "lucide-react";
+import { ChevronUp, ChevronDown, MessageCircle, Search, X } from "lucide-react";
 import { buildCaptionShareUrl } from "@/utils/site-url";
 import { BrandImage } from "@/components/brand-image";
 import {
@@ -64,6 +64,7 @@ type PopularCaption = {
   content: string;
   image_url: string;
   like_count: number;
+  comment_count: number;
   is_common_use: boolean;
   created_at: string;
 };
@@ -794,6 +795,18 @@ export default function PopularCaptionsPageClient({
                           buttonClassName="text-gray-600 dark:text-white"
                         />
                       </div>
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleImageClick(index);
+                        }}
+                        className="flex items-center gap-1 rounded p-2 text-gray-600 transition-colors hover:bg-gray-200/70 dark:text-white dark:hover:bg-white/10"
+                        aria-label={`${caption.comment_count} comments`}
+                      >
+                        <MessageCircle className="h-5 w-5" />
+                        <span className="text-xs font-semibold">{caption.comment_count}</span>
+                      </button>
                       <div onClick={(event) => event.stopPropagation()}>
                         <TemporaryCaptionEditor
                           captionId={caption.id}
@@ -829,6 +842,7 @@ export default function PopularCaptionsPageClient({
             id: caption.id,
             content: caption.content,
             imageUrl: caption.image_url,
+            isPublic: true,
           }))}
           currentIndex={selectedIndex}
           onClose={handleCloseCarousel}
@@ -839,6 +853,13 @@ export default function PopularCaptionsPageClient({
             setPopularCaptions((items) => items.filter((item) => item.id !== captionId));
             setSelectedIndex(null);
             toast({ title: "Report submitted", description: "This meme is now hidden from your feed." });
+          }}
+          onCommentCountChange={(captionId, count) => {
+            setPopularCaptions((items) =>
+              items.map((item) =>
+                item.id === captionId ? { ...item, comment_count: count } : item
+              )
+            );
           }}
           wrapNavigation
         />

@@ -10,6 +10,7 @@ type PopularCaption = {
   content: string;
   image_url: string;
   like_count: number;
+  comment_count: number;
   is_common_use: boolean;
   created_at: string;
 };

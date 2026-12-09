@@ -65,6 +65,20 @@ export const fetchPopularCaptionsAction = async (limit = 100, period: Period = '
     return []
   }
 
+  const captionIds = captions.map((caption) => caption.id)
+  const commentCounts = new Map<string, number>()
+  if (captionIds.length > 0) {
+    const { data: comments, error: commentsError } = await (supabase as any)
+      .from('caption_comments')
+      .select('caption_id')
+      .in('caption_id', captionIds)
+    if (!commentsError) {
+      for (const comment of comments || []) {
+        commentCounts.set(comment.caption_id, (commentCounts.get(comment.caption_id) || 0) + 1)
+      }
+    }
+  }
+
   type PopularCaptionRow = {
     id: string
     content: string | null
@@ -85,6 +99,7 @@ export const fetchPopularCaptionsAction = async (limit = 100, period: Period = '
     image_id: caption.image_id ?? '',
     image_url: caption.images?.url ?? '',
     like_count: caption.like_count || 0, // Use like_count column from database
+    comment_count: commentCounts.get(caption.id) || 0,
     is_common_use: caption.images?.is_common_use ?? false,
     created_at: caption.created_datetime_utc,
   }))

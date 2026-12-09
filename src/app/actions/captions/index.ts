@@ -13,6 +13,11 @@ export { fetchPopularCaptionsByImageIdAction } from './fetch-popular-captions-by
 export { toggleCaptionVoteAction } from './toggle-caption-vote-action'
 export { fetchUserCaptionVotesAction } from './fetch-user-caption-votes-action'
 export {
+  createCaptionCommentAction,
+  deleteCaptionCommentAction,
+  fetchCaptionCommentsAction,
+} from './caption-comments'
+export {
   addCaptionToCollectionAction,
   createBookmarkCollectionAction,
   fetchBookmarkCollectionsAction,
